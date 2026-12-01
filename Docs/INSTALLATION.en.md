@@ -1,11 +1,11 @@
 [Русский](INSTALLATION.md) | **English**
 
-# Installing Koto 3.0.0
+# Installing Koto 3.0.1
 
 Apple Silicon, macOS 26+. Release checks were performed on macOS 27.2; macOS 26 runtime remains untested.
 
-1. Download the DMG and SHA256SUMS.txt from [3.0.0](https://github.com/Slipcast-dev/translator-Koto/releases/tag/v3.0.0).
-2. Compare `shasum -a 256 Koto-3.0.0-23-arm64.dmg` with SHA256SUMS.txt.
+1. Download the DMG and SHA256SUMS.txt from [3.0.1](https://github.com/Slipcast-dev/translator-Koto/releases/tag/v3.0.1).
+2. Compare `shasum -a 256 Koto-3.0.1-24-arm64.dmg` with SHA256SUMS.txt.
 3. Open the DMG and drag Koto.app into Applications.
 4. Grant selection/OCR permissions through Koto Settings if needed.
 
@@ -19,9 +19,9 @@ Translating selected text needs Accessibility; screen regions and Live need Scre
 
 If Koto is turned on in the list but access does not appear, after a few seconds the panel offers “Reset and ask again” (runs `tccutil reset` for Koto only). Run Koto from Applications, not from a download or a disk image: macOS does not keep permissions for such a copy.
 
-## Chrome 0.1.6
+## Chrome 0.1.7
 
-In Koto Settings (“Chromium browser”) click “Install extension for Chrome”: Koto registers the native host, places the extension files in `~/Library/Application Support/dev.slipcast.koto/ChromeExtension`, and opens that folder and `chrome://extensions`. Chrome requires confirmation: turn on Developer mode, click “Load unpacked” and choose the folder that opened. Extension ID: `bodbmpckhpjhkkhhadamlbkddaikilok`. The “Enable browser bridge” switch only turns the extension on or off and removes nothing; “Remove extension” deletes the host registration and the files (the extension itself is removed in Chrome). After updating Koto, click “Install extension for Chrome” again and reload the extension. You can still use BrowserExtension from the DMG or Koto-Chrome-0.1.6.zip manually. On an HTTP(S) tab, click Koto and choose an action; internal Chrome pages are excluded. “Keep translating while I scroll” (off by default) continues with newly visible text until you press Cancel.
+In Koto Settings (“Chromium browser”) click “Install extension for Chrome”: Koto registers the native host, places the extension files in `~/Library/Application Support/dev.slipcast.koto/ChromeExtension`, and opens that folder and `chrome://extensions`. Chrome requires confirmation: turn on Developer mode, click “Load unpacked” and choose the folder that opened. Extension ID: `bodbmpckhpjhkkhhadamlbkddaikilok`. The “Enable browser bridge” switch only turns the extension on or off and removes nothing; “Remove extension” deletes the host registration and the files (the extension itself is removed in Chrome). After updating Koto, click “Install extension for Chrome” again and reload the extension. You can still use BrowserExtension from the DMG or Koto-Chrome-0.1.7.zip manually. On an HTTP(S) tab, click Koto and choose an action; internal Chrome pages are excluded. “Keep translating while I scroll” (off by default) continues with newly visible text until you press Cancel.
 
 If Apple language resources are unavailable, choose the same pair in Koto and click Translate. Complete preparation if offered, then retry the browser action.
 
