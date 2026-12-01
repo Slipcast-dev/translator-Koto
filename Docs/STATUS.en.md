@@ -1,14 +1,14 @@
 [Русский](STATUS.md) | **English**
 
-# Koto 3.0.0 · Chrome 0.1.6
+# Koto 3.0.1 · Chrome 0.1.7
 
 Slipcast-Dev · arm64/macOS 26+. Release checks ran on macOS 27.2 / Xcode 27.2.
 
 ## State
 
-Release 3.0.0: ad hoc signing, without Developer ID or notarization — macOS may block launch. Release files are built from source by a GitHub workflow and carry attestations ([release notes](RELEASE-3.0.0.md)). The Qwen model is not shipped; it is installed with a button in Settings.
+Release 3.0.1: ad hoc signing, without Developer ID or notarization — macOS may block launch. Release files are built from source by a GitHub workflow and carry attestations ([release notes](RELEASE-3.0.1.md)). The Qwen model is not shipped; it is installed with a button in Settings.
 
-Before the release, on 2026-11-25 these passed locally: the Debug and Release builds, `test_swift_ci.sh` (14 runs), ad hoc packaging with a package content check, the localization check of the Release app, the bridge integration, 20 extension tests, and the repository and localization checks. Scroll translation of both extension scripts was checked on a test page with a simulated extension API.
+Before the release, on 2026-12-01 these passed locally: `test_regressions.sh` (89 checks including the 8 MiB memory byte limit, deferred update backup retention, and cloud batching), 23 Chrome and Safari extension tests (including 25,000-node long pages), 12 localization catalog tests, `SwiftLint --strict` (97 files including `SafariExtension`), and repository, localization, and `llama.cpp` source checks.
 
 ## License and releases
 

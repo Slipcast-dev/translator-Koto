@@ -222,8 +222,9 @@ nonisolated enum UpdateProcess {
 
 nonisolated enum UpdateInstaller {
     /// Скрипт-помощник: ждёт выхода приложения, меняет bundle атомарными mv и запускает новую версию.
-    /// При любом сбое возвращает прежнюю копию. Прежняя копия удаляется только после того, как новая
-    /// версия сообщила о запуске файлом MARKER; иначе она восстанавливается и запускается.
+    /// При любом сбое возвращает прежнюю копию. При немедленном перезапуске прежняя копия удаляется
+    /// только после маркера MARKER; при отложенном обновлении (RELAUNCH=0) она сохраняется рядом как
+    /// `.Koto-previous-*.app` до первого успешного запуска новой версии (confirmLaunch).
     /// Аргументы передаются отдельно, без интерполяции в shell.
     nonisolated static let swapScript = """
     #!/bin/sh
@@ -234,7 +235,8 @@ nonisolated enum UpdateInstaller {
       if [ "$i" -gt 300 ]; then rm -rf "$NEW"; rm -f "$0"; exit 1; fi
       sleep 0.1
     done
-    OLD="$TARGET.old-$$"
+    DIR="$(/usr/bin/dirname "$TARGET")"
+    OLD="$DIR/.Koto-previous-$$.app"
     if ! /bin/mv "$TARGET" "$OLD"; then
       /bin/rm -rf "$NEW"
       if [ "$RELAUNCH" = "1" ]; then "$OPENER" "$TARGET"; fi
@@ -246,7 +248,7 @@ nonisolated enum UpdateInstaller {
       if [ "$RELAUNCH" = "1" ]; then "$OPENER" "$TARGET"; fi
       /bin/rm -f "$0"; exit 1
     fi
-    if [ "$RELAUNCH" != "1" ]; then /bin/rm -rf "$OLD"; /bin/rm -f "$0"; exit 0; fi
+    if [ "$RELAUNCH" != "1" ]; then /bin/rm -f "$MARKER" "$0"; exit 0; fi
     /bin/rm -f "$MARKER"
     started=0
     if "$OPENER" "$TARGET"; then
@@ -271,11 +273,20 @@ nonisolated enum UpdateInstaller {
             .appendingPathComponent("Library/Caches/dev.slipcast.koto/Updates", isDirectory: true)
     }
     nonisolated static let launchMarkerName = "launched.marker"
+    nonisolated static let previousBackupPrefix = ".Koto-previous-"
 
-    /// Новая версия подтверждает успешный запуск. Файл пишется только в уже существующий каталог обновлений.
-    nonisolated static func confirmLaunch(workDirectory: URL = updatesDirectory) {
-        guard FileManager.default.fileExists(atPath: workDirectory.path) else { return }
-        try? Data().write(to: workDirectory.appendingPathComponent(launchMarkerName))
+    /// Новая версия подтверждает успешный запуск: пишет маркер для немедленного обновления
+    /// и удаляет резервные копии отложенного обновления рядом с bundle.
+    nonisolated static func confirmLaunch(workDirectory: URL = updatesDirectory,
+                                          bundleURL: URL = Bundle.main.bundleURL) {
+        if FileManager.default.fileExists(atPath: workDirectory.path) {
+            try? Data().write(to: workDirectory.appendingPathComponent(launchMarkerName))
+        }
+        let parent = bundleURL.deletingLastPathComponent()
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: parent.path) else { return }
+        for name in names where name.hasPrefix(previousBackupPrefix) && name.hasSuffix(".app") {
+            try? FileManager.default.removeItem(at: parent.appendingPathComponent(name))
+        }
     }
 
     /// KotoUpdatePublicKey: один или несколько ключей base64 через запятую. Новый ключ добавляется

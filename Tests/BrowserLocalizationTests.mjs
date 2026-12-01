@@ -387,3 +387,109 @@ test("scroll following stops when the document is replaced", async () => {
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(waits.length, 0);
 });
+
+const safariSource = await readFile(new URL("../SafariExtension/background.js", import.meta.url), "utf8");
+
+// Имитация длинной страницы с 25 000 закадровыми текстовыми узлами и видимым абзацем ниже.
+// Проверяет оба расширения (Chrome и Safari) на отсутствие обрыва по порогу 20 000 узлов.
+for (const [label, source] of [["Chrome", sources["background.js"]], ["Safari", safariSource]]) {
+  test(label + " collectVisible finds visible text past 25,000 offscreen nodes without scanning them", () => {
+    let rangeChecks = 0;
+    const makeContainer = (top, bottom, children) => ({
+      nodeType: 1,
+      matches: () => false,
+      closest: () => null,
+      getBoundingClientRect: () => ({ width: 800, height: bottom - top, top, bottom }),
+      children,
+    });
+    const makeText = (text, parent, top, bottom) => ({
+      nodeType: 3, textContent: text, parentElement: parent, top, bottom,
+    });
+    const sections = [];
+    for (let s = 0; s < 250; s++) {
+      const container = makeContainer(-50000 + s * 100, -49900 + s * 100, []);
+      for (let i = 0; i < 100; i++) container.children.push(makeText(`offscreen ${s}-${i}`, container, -50000, -49900));
+      sections.push(container);
+    }
+    const visibleSection = makeContainer(100, 200, []);
+    const visibleText = makeText("Visible paragraph past 25000 nodes", visibleSection, 120, 160);
+    visibleSection.children.push(visibleText);
+    sections.push(visibleSection);
+    const body = makeContainer(0, 800, sections);
+
+    const NodeFilter = { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 };
+    const document = {
+      body,
+      createTreeWalker(root, whatToShow, filter) {
+        const list = [];
+        const visit = (el) => {
+          for (const child of el.children || []) {
+            const decision = filter ? filter(child) : NodeFilter.FILTER_ACCEPT;
+            if (decision === NodeFilter.FILTER_REJECT) continue;
+            if (decision === NodeFilter.FILTER_ACCEPT) list.push(child);
+            if (child.nodeType === 1) visit(child);
+          }
+        };
+        visit(root);
+        let idx = 0;
+        return { nextNode: () => (idx < list.length ? list[idx++] : null) };
+      },
+      createRange() {
+        let target = null;
+        return {
+          selectNodeContents(n) { target = n; },
+          getBoundingClientRect() {
+            rangeChecks++;
+            return { width: 400, height: target.bottom - target.top, top: target.top, bottom: target.bottom };
+          },
+        };
+      },
+    };
+    const noopListener = { addListener() {} };
+    const api = { runtime: { id: "test", onMessage: noopListener }, scripting: {}, tabs: {} };
+    const ctx = vm.createContext({
+      chrome: api, browser: api, document, window: {}, location: { origin: "https://long.test" },
+      innerHeight: 800, NodeFilter, getComputedStyle: () => ({ visibility: "visible", display: "block" }),
+      Map, WeakMap, Set, URL, crypto: { randomUUID }, setTimeout, clearTimeout,
+    });
+    new vm.Script(source).runInContext(ctx);
+    const result = ctx.collectVisible(true);
+    assert.equal(result.segments.length, 1);
+    assert.equal(result.segments[0].text, "Visible paragraph past 25000 nodes");
+    assert.ok(rangeChecks <= 5, `expected offscreen pruning, got ${rangeChecks} range checks`);
+  });
+}
+
+test("Safari worker batches explicit source and isolates automatic source", async () => {
+  const sent = [];
+  let listener = null;
+  const browser = {
+    tabs: { async query() { return [{ id: 1, url: "https://safari.test/" }]; } },
+    scripting: { async executeScript({ args = [] }) {
+      if (args.length === 1 && args[0] === true) {
+        return [{ result: { segments: [{ id: 0, text: "one" }, { id: 1, text: "two" }], pageOrigin: "https://safari.test" } }];
+      }
+      return [{ result: 2 }];
+    } },
+    runtime: {
+      id: "safari-ext",
+      onMessage: { addListener(fn) { listener = fn; } },
+      async sendNativeMessage(host, payload) {
+        assert.equal(host, "dev.slipcast.koto.safari");
+        sent.push(payload);
+        return { ok: true, text: payload.text.includes("\n") ? "один\nдва" : "перевод" };
+      },
+    },
+  };
+  const ctx = vm.createContext({
+    browser, Map, WeakMap, Set, URL, crypto: { randomUUID }, setTimeout, clearTimeout,
+  });
+  new vm.Script(safariSource).runInContext(ctx);
+  const call = (msg) => new Promise((resolve) => listener(msg, { id: "safari-ext" }, resolve));
+  await call({ action: "page", source: "en", target: "ru", follow: false });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].text, "one\ntwo");
+  sent.length = 0;
+  await call({ action: "page", source: "auto", target: "ru", follow: false });
+  assert.deepEqual(sent.map((m) => m.text), ["one", "two"]);
+});

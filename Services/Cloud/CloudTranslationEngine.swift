@@ -106,8 +106,42 @@ final class CloudTranslationEngine: TranslationEngine {
         return .seconds(min(8, max(0, requested ?? Double(1 << (attempt - 1)))))
     }
 
-    private func send(_ text: String, request: TranslationRequest, key: String)
-        async throws -> (text: String, detected: String?) {
+    private nonisolated static let maximumBatchItems = 16
+
+    /// Группирует подряд идущие текстовые фрагменты в пакеты в пределах лимита байт и числа строк,
+    /// сохраняя все пробелы и переносы (`.literal`) на своих местах.
+    nonisolated static func batchPieces(_ pieces: [TranslationPiece], maximumBytes: Int = chunkBytes,
+                                        maximumItems: Int = maximumBatchItems) -> [([TranslationPiece], [String])] {
+        var batches: [([TranslationPiece], [String])] = []
+        var index = 0
+        while index < pieces.count {
+            var group: [TranslationPiece] = []
+            var texts: [String] = []
+            var bytes = 0
+            while index < pieces.count {
+                switch pieces[index] {
+                case .literal:
+                    group.append(pieces[index])
+                    index += 1
+                case .text(let part):
+                    let cost = part.utf8.count
+                    if !texts.isEmpty && (texts.count >= maximumItems || bytes + cost > maximumBytes) { break }
+                    group.append(pieces[index])
+                    texts.append(part)
+                    bytes += cost
+                    index += 1
+                    continue
+                }
+                if index < pieces.count, case .text(let next) = pieces[index],
+                   !texts.isEmpty && (texts.count >= maximumItems || bytes + next.utf8.count > maximumBytes) { break }
+            }
+            batches.append((group, texts))
+        }
+        return batches
+    }
+
+    private func sendBatch(_ texts: [String], request: TranslationRequest, key: String)
+        async throws -> [(text: String, detected: String?)] {
         let endpoint = provider == .google ? "https://translation.googleapis.com/language/translate/v2"
             : "https://translate.api.cloud.yandex.net/translate/v2/translate"
         guard let url = URL(string: endpoint) else { throw TranslationFailure.failed }
@@ -117,12 +151,13 @@ final class CloudTranslationEngine: TranslationEngine {
         var body: [String: Any]
         if provider == .google {
             http.setValue(key, forHTTPHeaderField: "X-goog-api-key")
-            body = ["q": text, "target": request.target.id, "format": "text"]
+            // Google Translate v2 принимает массив `q` и возвращает переводы в том же порядке.
+            body = ["q": texts, "target": request.target.id, "format": "text"]
             if let source = request.source { body["source"] = source.id }
         } else {
             // API-key сервисного аккаунта: folderId не передаётся, согласно REST reference.
             http.setValue("Api-Key " + key, forHTTPHeaderField: "Authorization")
-            body = ["texts": [text], "targetLanguageCode": request.target.id, "format": "PLAIN_TEXT"]
+            body = ["texts": texts, "targetLanguageCode": request.target.id, "format": "PLAIN_TEXT"]
             if let source = request.source { body["sourceLanguageCode"] = source.id }
         }
         http.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -155,11 +190,19 @@ final class CloudTranslationEngine: TranslationEngine {
             guard data.count <= 1_048_576,
                   let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw TranslationFailure.failed }
             let container = provider == .google ? (object["data"] as? [String: Any] ?? [:]) : object
-            guard let first = (container["translations"] as? [[String: Any]])?.first,
-                  let translated = first[provider == .google ? "translatedText" : "text"] as? String, !translated.isEmpty else {
+            guard let items = container["translations"] as? [[String: Any]], items.count == texts.count else {
                 throw TranslationFailure.failed
             }
-            return (translated, first[provider == .google ? "detectedSourceLanguage" : "detectedLanguageCode"] as? String)
+            var results: [(text: String, detected: String?)] = []
+            results.reserveCapacity(items.count)
+            for item in items {
+                guard let translated = item[provider == .google ? "translatedText" : "text"] as? String, !translated.isEmpty else {
+                    throw TranslationFailure.failed
+                }
+                let lang = item[provider == .google ? "detectedSourceLanguage" : "detectedLanguageCode"] as? String
+                results.append((translated, lang))
+            }
+            return results
         }
     }
 
@@ -170,25 +213,33 @@ final class CloudTranslationEngine: TranslationEngine {
     func translate(_ request: TranslationRequest, progress: @escaping TranslationProgressHandler) async throws -> TranslationResult {
         let key = try ProviderKeychain.read(provider.rawValue)
         let task = Task { () throws -> TranslationResult in
-            // Длинный текст уходит частями по границам предложений; пробелы и переносы сохраняются буквально.
+            // Длинный текст уходит пакетами в пределах chunkBytes; пробелы и переносы сохраняются буквально.
             var output = ""
             var detected: String?
             let pieces = TranslationChunker.pieces(request.text, maximumBytes: Self.chunkBytes)
             let total = pieces.filter { if case .text = $0 { true } else { false } }.count
             var completed = 0
             progress(TranslationProgress(completed: 0, total: total, partialText: ""))
-            for piece in pieces {
+            for (group, texts) in Self.batchPieces(pieces) {
                 try Task.checkCancellation()
-                switch piece {
-                case .literal(let separator): output += separator
-                case .text(let part):
-                    let answer = try await send(part, request: request, key: key)
-                    output += answer.text
-                    detected = detected ?? answer.detected
-                    completed += 1
-                    try Task.checkCancellation()
-                    progress(TranslationProgress(completed: completed, total: total, partialText: output))
+                if texts.isEmpty {
+                    for piece in group { output += piece.original }
+                    continue
                 }
+                let answers = try await sendBatch(texts, request: request, key: key)
+                var textCursor = 0
+                for piece in group {
+                    switch piece {
+                    case .literal(let separator): output += separator
+                    case .text:
+                        output += answers[textCursor].text
+                        detected = detected ?? answers[textCursor].detected
+                        textCursor += 1
+                    }
+                }
+                completed += answers.count
+                try Task.checkCancellation()
+                progress(TranslationProgress(completed: completed, total: total, partialText: output))
             }
             guard !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw TranslationFailure.failed }
             let guessed = detected ?? LanguageDetector.detect(request.text, among: TranslationLanguage.commonIdentifiers)
