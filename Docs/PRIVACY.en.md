@@ -22,7 +22,7 @@ The update check runs at launch (at most once an hour; it can be turned off in S
 
 Releases are ad hoc signed. So that macOS permissions are not lost with every update, the code requirement is set by the identifier `dev.slipcast.koto` rather than the build hash. Trade-off: any app with that identifier and an ad hoc signature inherits the permissions (Accessibility, Screen Recording). A Developer ID would remove this trade-off.
 
-## Границы доверия / Trust boundaries
+## Trust boundaries
 
 The public `manifest.key` fixes the ID of the unpacked extension; it is not a secret or proof of publisher identity. Another locally installed extension with the same key can use the same ID. The bridge also requires a 32-byte token stored in a 0700 user-owned directory with 0600 files. Native host checks the connected socket UID before sending HELLO. The app, which accepts connections through Network.framework, does not check the client UID and relies on the token, the extension origin, the 0700 directory and socket owner verification. Arbitrary malicious code running under the same UID can read user-owned files: this token does not establish isolation from that threat. Do not install untrusted unpacked extensions.
 
@@ -30,9 +30,9 @@ Default browser exclusions apply only when `privacy.excludedHosts` has not been 
 
 Long UTF-8 Application Support paths use a short user-owned 0700 socket directory under /tmp; the token remains in Application Support. Cloud HTTPS inherits system proxy/PAC and still rejects redirects. Keychain creation and update request the same WhenUnlockedThisDeviceOnly attribute. The legacy macOS backend may ignore it; strict accessibility/device-only guarantees require Data Protection Keychain and a suitable signing identity/entitlements. The app is not App Sandbox isolated; TCC still controls Screen Capture/Accessibility. A sandboxed architecture requires separate compatibility design and testing, rather than toggling ENABLE_APP_SANDBOX without evidence. The model starts from an anonymous verified snapshot passed through stdin and /dev/fd/0; later changes to the source file do not affect the loaded bytes. On APFS the snapshot is an instant copy-on-write clone; otherwise a full temporary copy is made. No named copy is kept, and the runtime is unloaded after 10 minutes without requests.
 
-## Added in 3.0.0
+## Added in 3.0.0 – 3.0.1
 
-- The ⌘C selection fallback can be turned off in Settings; while the copy is on the clipboard, clipboard managers and Universal Clipboard may see it.
+- The ⌘C selection fallback can be turned off in Settings and is automatically disabled when a cloud engine is active; local capture ignores concurrent extra clipboard changes and never overwrites a newer user copy. While the copy is on the clipboard, clipboard managers and Universal Clipboard may see it.
 - With “Keep translating while I scroll” (off by default), the extension reads newly visible text of the same document every 1.2 s after the first translation, until Cancel, Remove translation, navigation, 10 minutes, 400 fragments or 100,000 characters.
-- Exported phrase files (JSON or CSV) are not encrypted. An unreadable phrase or memory file is kept as a `*.corrupt-*` copy before being overwritten; memory copies are removed when memory is cleared.
+- Manual translation memory enforces a unified 8 MiB byte limit (alongside the 500-phrase cap) and automatically compacts older oversized files. Exported phrase files (JSON or CSV) are not encrypted. An unreadable phrase or memory file is kept as a `*.corrupt-*` copy before being overwritten; memory copies are removed when memory is cleared.
 - A package signed with your own certificate (`package_release.py --identity <SHA1>`) requires both the identifier and that certificate's fingerprint, so a program without its private key does not get the permissions. This grants no Gatekeeper trust.
