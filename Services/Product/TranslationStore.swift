@@ -15,6 +15,10 @@ struct PhraseRecord: Codable, Identifiable {
 @MainActor @Observable
 final class TranslationStore {
     static let shared = TranslationStore()
+    /// Единый байтовый лимит для чтения и записи JSON-хранилища (8 MiB).
+    nonisolated static let maximumStorageBytes = 8_388_608
+    /// Временный предел чтения для восстановления валидных файлов, записанных до введения байтового лимита.
+    private static let maximumRecoveryBytes = 33_554_432
     private nonisolated static let writer = DispatchQueue(label: "dev.slipcast.koto.memory-writer", qos: .utility)
     private let directoryOverride: URL?
     private let defaults: UserDefaults
@@ -38,7 +42,13 @@ final class TranslationStore {
         memoryEnabled = defaults.bool(forKey: "memory.enabled")
         // Файлы читаются независимо: повреждённый словарь не должен скрывать память переводов и наоборот.
         glossary = loadPreserving("glossary.json", maximum: 200)
-        if memoryEnabled { memory = loadPreserving("memory.json", maximum: 500) }
+        if memoryEnabled {
+            let loaded = loadPreserving("memory.json", maximum: 500)
+            let (bounded, trimmed) = Self.fitToByteLimit(loaded)
+            memory = bounded
+            // Файл прежней версии, превышавший лимит чтения, сразу пересохраняем в допустимый размер.
+            if trimmed { memoryDirty = true; scheduleMemoryWrite() }
+        }
     }
     private func loadPreserving(_ name: String, maximum: Int) -> [PhraseRecord] {
         do { return try load(name, maximum: maximum) }
@@ -70,17 +80,33 @@ final class TranslationStore {
     private func load(_ name: String, maximum: Int) throws -> [PhraseRecord] {
         let url = try file(name)
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
-        let records = try JSONDecoder().decode([PhraseRecord].self, from: PrivateStorage.read(url, maximum: 8_388_608))
+        let raw = try PrivateStorage.read(url, maximum: Self.maximumRecoveryBytes)
+        let records = try JSONDecoder().decode([PhraseRecord].self, from: raw)
         guard records.count <= maximum, records.allSatisfy({ valid($0) }) else { throw CocoaError(.fileReadCorruptFile) }
         return records
+    }
+    /// Усекает старые записи памяти так, чтобы закодированный JSON не превышал единый байтовый лимит.
+    private static func fitToByteLimit(_ records: [PhraseRecord], maximumBytes: Int = maximumStorageBytes) -> ([PhraseRecord], Bool) {
+        guard let initial = try? JSONEncoder().encode(records), initial.count > maximumBytes else { return (records, false) }
+        // Двоичный поиск минимального числа удаляемых старых записей (с начала массива).
+        var low = 1, high = records.count
+        while low < high {
+            let mid = (low + high) / 2
+            let candidate = Array(records.dropFirst(mid))
+            let size = (try? JSONEncoder().encode(candidate))?.count ?? Int.max
+            if size <= maximumBytes { high = mid } else { low = mid + 1 }
+        }
+        return (Array(records.dropFirst(low)), true)
     }
     private func valid(_ record: PhraseRecord) -> Bool {
         !record.input.isEmpty && !record.output.isEmpty && record.input.count <= 2000 && record.output.count <= 4000
             && record.source.count <= 32 && record.target.count <= 32
     }
     private func persist(_ records: [PhraseRecord], name: String) throws {
+        let data = try JSONEncoder().encode(records)
+        guard data.count <= Self.maximumStorageBytes else { throw CocoaError(.fileWriteOutOfSpace) }
         try preserveUnreadable(name)
-        try PrivateStorage.write(JSONEncoder().encode(records), to: file(name))
+        try PrivateStorage.write(data, to: file(name))
     }
     private func removeMemoryBackups() throws {
         let directory = try file("memory.json").deletingLastPathComponent()
@@ -172,10 +198,15 @@ final class TranslationStore {
         memoryWriteScheduled = false
         guard memoryDirty else { return }
         memoryDirty = false
+        let (bounded, trimmed) = Self.fitToByteLimit(memory)
+        if trimmed { memory = bounded }
         let data = try? JSONEncoder().encode(memory)
         let url: URL?
         do { try preserveUnreadable("memory.json"); url = try file("memory.json") } catch { url = nil }
-        guard let data, let url else { status = String(localized: "Unable to save translation memory"); return }
+        guard let data, data.count <= Self.maximumStorageBytes, let url else {
+            status = String(localized: "Unable to save translation memory")
+            return
+        }
         // @Sendable обязателен: иначе замыкание наследует MainActor и падает на проверке очереди.
         // Очередь последовательная, поэтому порядок записей сохраняется (последняя версия побеждает).
         Self.writer.async { @Sendable [weak self] in

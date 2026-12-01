@@ -264,8 +264,12 @@ import Foundation
         }
         try check(replaced, "bundle replaced after the app exits")
         try await Task.sleep(for: .seconds(1))
+        let backups = (try? FileManager.default.contentsOfDirectory(atPath: apps.path))?.filter { $0.hasPrefix(UpdateInstaller.previousBackupPrefix) } ?? []
+        try check(backups.count == 1 && buildNumber(of: apps.appendingPathComponent(backups[0])) == oldBuild,
+                  "previous bundle is kept until the new version confirms launch")
+        UpdateInstaller.confirmLaunch(workDirectory: work, bundleURL: target)
         let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: apps.path))?.filter { $0 != "Koto.app" } ?? ["?"]
-        try check(leftovers.isEmpty, "no staged or backup bundles left behind")
+        try check(leftovers.isEmpty, "backup removed after the new version confirms launch")
         try shell("/usr/bin/codesign", ["--verify", "--deep", "--strict", target.path])
         try check(true, "replaced app passes codesign verification")
 
@@ -296,7 +300,11 @@ import Foundation
         }
         try check(replaced2, "prepared update applied when the app quits")
         try await Task.sleep(for: .seconds(1))
-        try check((try? FileManager.default.contentsOfDirectory(atPath: apps2.path))?.filter { $0 != "Koto.app" }.isEmpty == true, "no leftovers after the deferred update")
+        let backups2 = (try? FileManager.default.contentsOfDirectory(atPath: apps2.path))?.filter { $0.hasPrefix(UpdateInstaller.previousBackupPrefix) } ?? []
+        try check(backups2.count == 1 && buildNumber(of: apps2.appendingPathComponent(backups2[0])) == oldBuild,
+                  "deferred update keeps previous bundle until confirmed launch")
+        UpdateInstaller.confirmLaunch(workDirectory: work, bundleURL: target2)
+        try check((try? FileManager.default.contentsOfDirectory(atPath: apps2.path))?.filter { $0 != "Koto.app" }.isEmpty == true, "no leftovers after confirmed deferred update")
 
         // 3g. Проверка при запуске: молчит при сбое, уважает пропуск версии, не чаще раза в час, отключается.
         func isolated() -> UserDefaults { UserDefaults(suiteName: "koto-update-test-" + UUID().uuidString)! }

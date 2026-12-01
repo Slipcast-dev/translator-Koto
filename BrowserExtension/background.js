@@ -86,16 +86,35 @@ function collectVisible(reset) {
   const seen = window.__kotoSlipcastSeen;
   // Состояние исчезает при переходе на другую страницу или после «Убрать перевод».
   if (!records || !seen) return {segments:[], pageOrigin:location.origin, gone:true};
+  const excluded = "script,style,noscript,textarea,input,select,option,code,pre,[contenteditable],[data-koto-translation]";
   const output = [];
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  // Отсекаем скрытые и полностью закадровые поддеревья до обхода их текстовых узлов,
+  // чтобы длинные страницы (>20 000 узлов) не обрывались раньше видимой области.
+  const walker = document.createTreeWalker(
+    document.body,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    (candidate) => {
+      if (candidate.nodeType === 1) {
+        if (candidate.matches?.(excluded)) return NodeFilter.FILTER_REJECT;
+        if (typeof candidate.getBoundingClientRect === "function") {
+          const rect = candidate.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0 && (rect.bottom <= 0 || rect.top >= innerHeight)) {
+            return NodeFilter.FILTER_REJECT;
+          }
+        }
+        return NodeFilter.FILTER_SKIP;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  );
   let node, inspected = 0, characters = 0;
-  while ((node = walker.nextNode()) && inspected++ < 20000 && output.length < 40) {
+  while ((node = walker.nextNode()) && inspected++ < 200000 && output.length < 40) {
     const text = node.textContent;
     const known = seen.get(node);
     if (known?.text === text) continue;
     const parent = node.parentElement;
     if (!parent || !text.trim() || text.length > 1500 || characters + text.length > 20000 ||
-        parent.closest("script,style,noscript,textarea,input,select,option,code,pre,[contenteditable],[data-koto-translation]")) continue;
+        parent.closest(excluded)) continue;
     const range = document.createRange(); range.selectNodeContents(node);
     const rect = range.getBoundingClientRect();
     if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight) continue;

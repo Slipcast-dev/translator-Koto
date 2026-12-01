@@ -10,8 +10,8 @@
 
 Перед значимым кодовым вкладом согласуйте с владельцем условия его распространения. Не включайте чужой код без соответствующих условий; сохраняйте сторонние notices.
 
-## License and community
+## Лицензия и сообщество
 
-Koto распространяется по [проприетарной лицензии](LICENSE): изменять и распространять его можно только с письменного согласия автора. Отправленный вклад лицензируется автору по пункту 5 лицензии (использование, изменение, распространение и перелицензирование в составе Koto); отправляйте только то, на что у вас есть право. Сохраняйте Copyright (c) 2026 Slipcast-Dev и сторонние notices. Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Koto распространяется по [проприетарной лицензии](LICENSE): изменять и распространять его можно только с письменного согласия автора. Отправленный вклад лицензируется автору по пункту 5 лицензии (использование, изменение, распространение и перелицензирование в составе Koto); отправляйте только то, на что у вас есть право. Сохраняйте Copyright (c) 2026 Slipcast-Dev и сторонние notices. Соблюдайте [Правила сообщества](CODE_OF_CONDUCT.md).
 
-Before submitting, run `bash script/test_swift_ci.sh` and `swiftlint lint --strict --config .swiftlint.yml`. Dependabot submodule updates must also update the reviewed commit and SHA-256 source locks; do not merge an unverified runtime revision.
+Перед отправкой выполните `bash script/test_swift_ci.sh` и `swiftlint lint --strict --config .swiftlint.yml`. Обновления сабмодулей от Dependabot должны также обновлять проверенный commit и SHA-256 lock-файлы исходников; не сливайте непроверенную ревизию runtime.
