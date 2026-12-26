@@ -2,6 +2,15 @@
 
 # Changelog
 
+## 3.0.1
+
+Release: [v3.0.1](https://github.com/Slipcast-dev/translator-Koto/releases/tag/v3.0.1). Chrome / Safari 0.1.7.
+
+- Fixes: unified 8 MiB byte limit for reading and writing translation memory with oldest-entry trimming and automatic recovery of legacy files larger than 8 MiB; deferred updates ("Later") keep the previous bundle as `.Koto-previous-*.app` until the new version confirms launch.
+- Security: the ⌘C selection fallback is disabled when a cloud engine is active; local capture ignores concurrent extra clipboard writes and never overwrites a newer user copy.
+- Performance and extensions: `collectVisible` in Chrome and Safari prunes hidden and offscreen subtrees and no longer misses visible text on long pages (> 20,000 nodes); cloud and local engines send short fragments in real batches (`q`/`texts` and a JSON `translations` array).
+- Quality and docs: `SafariExtension` added to SwiftLint and JS extension tests; added project documentation under `Документация/`.
+
 ## 3.0.0
 
 Release: [v3.0.0](https://github.com/Slipcast-dev/translator-Koto/releases/tag/v3.0.0). Chrome 0.1.6.

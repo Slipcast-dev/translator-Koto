@@ -16,6 +16,7 @@ included:
   - Services
   - Support
   - NativeHost
+  - SafariExtension
   - Tests
 excluded:
   - ThirdParty

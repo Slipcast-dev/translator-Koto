@@ -176,7 +176,9 @@ final class CaptureCoordinator {
             guard let self else { return }
             do {
                 // Из menu bar не активируем Koto перед чтением чужого focused element.
-                let captured = try await selectionService.capture(application: target)
+                // При облачном движке запасной Cmd+C отключён: в облако попадает только текст из Accessibility.
+                let allowClipboard = SelectionCaptureService.clipboardFallbackEnabled() && !EnginePreferences.shared.selected.isCloud
+                let captured = try await selectionService.capture(application: target, allowClipboardFallback: allowClipboard)
                 guard operationID == id, !Task.isCancelled else { return }
                 await translate(captured, id: id)
             } catch {

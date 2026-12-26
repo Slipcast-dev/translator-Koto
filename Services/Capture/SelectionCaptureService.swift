@@ -7,7 +7,8 @@ import ApplicationServices
 ///    через Accessibility (многие браузеры, Electron, редакторы). Полное значение поля никогда не запрашивается.
 @MainActor
 final class SelectionCaptureService {
-    func capture(application: NSRunningApplication) async throws -> CapturedText {
+    func capture(application: NSRunningApplication,
+                 allowClipboardFallback: Bool = SelectionCaptureService.clipboardFallbackEnabled()) async throws -> CapturedText {
         guard AXIsProcessTrusted() else { throw CaptureFailure.accessibilityRequired }
         guard !application.isTerminated, application.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
             throw CaptureFailure.noApplication
@@ -35,9 +36,9 @@ final class SelectionCaptureService {
                 return try checked(text: text, anchor: selectionBounds(element) ?? mouseAnchor())
             }
         }
-        // Запасной способ: приложение не отдаёт выделение через Accessibility. Его можно отключить:
-        // выделение на мгновение попадает в общий буфер и видно другим программам.
-        if Self.clipboardFallbackEnabled(), let text = await copiedSelection(from: application) {
+        // Запасной способ: приложение не отдаёт выделение через Accessibility. Его можно отключить,
+        // а при активном облачном движке он не используется, чтобы чужая копия из буфера не ушла провайдеру.
+        if allowClipboardFallback, let text = await copiedSelection(from: application) {
             return try checked(text: text, anchor: elements.lazy.compactMap { self.selectionBounds($0) }.first ?? mouseAnchor())
         }
         throw CaptureFailure.noSelection
@@ -83,13 +84,23 @@ final class SelectionCaptureService {
         down.postToPid(application.processIdentifier)
         up.postToPid(application.processIdentifier)
         var copied: String?
+        var afterCopy: Int?
         for _ in 0..<Self.copyPolls {
             // Ожидание не прерывается отменой: после отправленного Cmd+C буфер нужно вернуть,
             // а отменённый sleep завершался бы мгновенно, оставляя выделение в буфере.
             await Task.detached { try? await Task.sleep(for: .milliseconds(30)) }.value
-            if pasteboard.changeCount != before { copied = pasteboard.string(forType: .string); break }
+            let current = pasteboard.changeCount
+            if current != before {
+                // Принимаем и восстанавливаем только ровно одно изменение (наш Cmd+C).
+                // Если за это окно буфер успели изменить дважды, чужую новую копию не читаем и не затираем.
+                if current == before + 1 {
+                    copied = pasteboard.string(forType: .string)
+                    afterCopy = current
+                }
+                break
+            }
         }
-        if pasteboard.changeCount != before {
+        if let afterCopy, pasteboard.changeCount == afterCopy {
             pasteboard.clearContents()
             let restored = saved.map { entries -> NSPasteboardItem in
                 let item = NSPasteboardItem()

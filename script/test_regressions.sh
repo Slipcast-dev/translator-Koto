@@ -7,6 +7,7 @@ xcrun swiftc -parse-as-library -swift-version 6 -default-isolation MainActor -ta
     "$ROOT_DIR"/Core/Translation/*.swift "$ROOT_DIR"/Core/Capture/*.swift "$ROOT_DIR"/Core/Bridge/*.swift \
     "$ROOT_DIR/Support/PrivateStorage.swift" "$ROOT_DIR/Services/Product/TranslationStore.swift" \
     "$ROOT_DIR/Services/Product/GlossaryExchange.swift" "$ROOT_DIR"/Services/Local/*.swift \
+    "$ROOT_DIR/Services/Cloud/CloudTranslationEngine.swift" \
     "$ROOT_DIR/Services/Capture/ScreenOCRService.swift" "$ROOT_DIR/Services/Update/UpdateService.swift" \
     "$ROOT_DIR/Features/Live/QuickTranslator.swift" "$ROOT_DIR/Tests/RegressionTests.swift" \
     -o "$ROOT_DIR/build/regression-tests/regression-tests"
