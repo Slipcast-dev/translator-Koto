@@ -172,14 +172,13 @@ struct RegressionTests {
     @MainActor final class StubEngine: TranslationEngine {
         var sent: [String] = []
         var reply: (String) throws -> String = { "t:" + $0 }
-        var delay = Duration.zero
+        var beforeReply: (() async -> Void)?
         var displayName: String { "stub" }
         func supportedLanguages() async throws -> [TranslationLanguage] { ["en", "ru"].map { TranslationLanguage(id: $0) } }
         func readiness(for request: TranslationRequest) async throws -> TranslationReadiness { .installed(request) }
         func translate(_ request: TranslationRequest) async throws -> TranslationResult {
             sent.append(request.text)
-            // try? имитирует движок, который доводит запрос до конца несмотря на отмену.
-            try? await Task.sleep(for: delay)
+            await beforeReply?()
             return TranslationResult(requestID: request.id, text: try reply(request.text),
                 source: request.source ?? TranslationLanguage(id: "en"), target: request.target)
         }
@@ -190,14 +189,27 @@ struct RegressionTests {
         let pair = (source: "en", target: "ru")
         let lines = (1...12).map { "line\($0)" }
         for useCancel in [true, false] {
-            let engine = StubEngine(); engine.delay = .milliseconds(200)
+            let engine = StubEngine()
+            let (started, signalStarted) = AsyncStream<Void>.makeStream()
+            var releaseReply: CheckedContinuation<Void, Never>?
+            engine.beforeReply = {
+                // Держим ответ до Stop, даже если задача перевода уже отменена.
+                await withCheckedContinuation { continuation in
+                    releaseReply = continuation
+                    signalStarted.yield(())
+                    signalStarted.finish()
+                }
+            }
             let translator = QuickTranslator(engine: engine)
             let task = Task { await translator.translateBatch(lines, pair: pair) }
-            try await Task.sleep(for: .milliseconds(60))
+            var observer = started.makeAsyncIterator()
+            await observer.next()
             if useCancel { translator.cancel() }
             task.cancel()
+            releaseReply?.resume()
+            releaseReply = nil
+            engine.beforeReply = nil
             let outcomes = await task.value
-            try await Task.sleep(for: .milliseconds(400))
             try check(engine.sent.count == 1, "no request is started after Stop (\(engine.sent.count))")
             try check(outcomes.allSatisfy { $0 == .cancelled }, "stopped batch shows nothing")
         }
