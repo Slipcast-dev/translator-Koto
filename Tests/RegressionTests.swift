@@ -18,8 +18,10 @@ struct RegressionTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try damagedStorage(root)
+        try memoryByteLimit(root)
         try glossaryExchange(root)
         try protectedFragments()
+        try cloudBatching()
         try frameFingerprint()
         try await quickTranslator()
         try await inferenceGate()
@@ -64,6 +66,48 @@ struct RegressionTests {
         try check(names(directory).contains { $0.hasPrefix("memory.json.corrupt-") }, "damaged memory preserved before overwrite")
         damagedMemory.clearMemory()
         try check(!names(directory).contains { $0.hasPrefix("memory.json.corrupt-") }, "clearing memory removes its backups")
+    }
+
+    @MainActor static func memoryByteLimit(_ root: URL) throws {
+        // 500 допустимых записей с CJK (3 байта на символ в UTF-8) без байтового лимита дают > 8.7 MiB.
+        let directory = root.appendingPathComponent("memory-limit")
+        let store = defaults(); store.set(true, forKey: "memory.enabled")
+        let writer = TranslationStore(directory: directory, defaults: store)
+        let inputPad = String(repeating: "漢", count: 1_900)
+        let outputPad = String(repeating: "訳", count: 3_900)
+        for index in 0..<500 {
+            let request = try TranslationRequest(
+                text: "\(index)-\(inputPad)", source: TranslationLanguage(id: "ru"), target: TranslationLanguage(id: "en"))
+            writer.remember(request, result: TranslationResult(
+                requestID: request.id, text: "\(index)-\(outputPad)",
+                source: TranslationLanguage(id: "ru"), target: TranslationLanguage(id: "en")))
+        }
+        writer.flush()
+        let file = directory.appendingPathComponent("memory.json")
+        let bytes = try Data(contentsOf: file).count
+        try check(bytes <= TranslationStore.maximumStorageBytes, "written memory stays within 8 MiB (\(bytes) bytes)")
+        let reopened = TranslationStore(directory: directory, defaults: store)
+        try check(!reopened.memory.isEmpty && reopened.status.isEmpty, "reopened memory loads without corruption error")
+
+        // Восстановление уже записанного прежней версией файла > 8 MiB.
+        let oversizedRecords = (0..<500).map {
+            PhraseRecord(input: "\($0)-\(inputPad)", output: "\($0)-\(outputPad)", source: "ru", target: "en")
+        }
+        let oversizedData = try JSONEncoder().encode(oversizedRecords)
+        try check(oversizedData.count > TranslationStore.maximumStorageBytes, "fixture exceeds 8 MiB (\(oversizedData.count))")
+        try PrivateStorage.write(oversizedData, to: file)
+        let recovered = TranslationStore(directory: directory, defaults: store)
+        try check(!recovered.memory.isEmpty && recovered.status.isEmpty, "oversized legacy memory recovers instead of failing")
+        recovered.flush()
+        try check(try Data(contentsOf: file).count <= TranslationStore.maximumStorageBytes, "recovered memory compacted within 8 MiB")
+    }
+
+    @MainActor static func cloudBatching() throws {
+        let joined = (1...8).map { "Short fragment \($0)." }.joined(separator: "\n")
+        let pieces = TranslationChunker.pieces(joined)
+        let batches = CloudTranslationEngine.batchPieces(pieces)
+        try check(batches.count == 1 && batches[0].1.count == 8, "8 short lines pack into one cloud batch")
+        try check(batches[0].0.map(\.original).joined() == joined, "batching preserves exact separators")
     }
 
     @MainActor static func glossaryExchange(_ root: URL) throws {
@@ -257,5 +301,27 @@ struct RegressionTests {
             try check(version == (launches ? "new" : "old"), launches ? "confirmed update is kept" : "update that never starts is rolled back")
             try check(names(work) == ["Koto.app", "opener.sh"], "no leftovers after swap: \(names(work))")
         }
+        // Отложенное обновление (relaunch=false): резервная копия остаётся до confirmLaunch новой версии.
+        let deferred = root.appendingPathComponent("swap-deferred")
+        let target = deferred.appendingPathComponent("Koto.app"), staged = deferred.appendingPathComponent(".staged.app")
+        for (directory, content) in [(target, "old"), (staged, "new")] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try content.write(to: directory.appendingPathComponent("version"), atomically: true, encoding: .utf8)
+        }
+        let exited = Process(); exited.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try exited.run(); exited.waitUntilExit()
+        try UpdateInstaller.launchSwap(staged: staged, target: target, processID: exited.processIdentifier,
+            relaunch: false, workDirectory: deferred, launchTimeoutSeconds: 2)
+        for _ in 0..<100 where names(deferred).contains(where: { $0.hasPrefix("swap-") }) {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try check(try String(contentsOf: target.appendingPathComponent("version"), encoding: .utf8) == "new", "deferred swap installs new bundle")
+        let backups = names(deferred).filter { $0.hasPrefix(UpdateInstaller.previousBackupPrefix) }
+        try check(backups.count == 1, "deferred swap keeps previous backup before first launch")
+        try check(try String(contentsOf: deferred.appendingPathComponent(backups[0]).appendingPathComponent("version"), encoding: .utf8) == "old",
+                  "kept backup contains the previous version")
+        UpdateInstaller.confirmLaunch(workDirectory: deferred, bundleURL: target)
+        try check(names(deferred) == ["Koto.app", UpdateInstaller.launchMarkerName].sorted(),
+                  "confirmLaunch removes deferred backup: \(names(deferred))")
     }
 }

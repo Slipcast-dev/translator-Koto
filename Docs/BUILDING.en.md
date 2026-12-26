@@ -53,7 +53,7 @@ Before publishing, the workflow repeats the repository and localization checks, 
 
 **Rotating the update key.** `KOTO_UPDATE_PUBLIC_KEY` accepts up to four comma-separated keys. First release a version with “old,new”, signed with the old key (listed first). Once users have updated, list the new key first, replace the secret, and drop the old key in a following release. Versions older than this change understand a single key only.
 
-Releases are automatic. In a pull request raise `CURRENT_PROJECT_VERSION` in `Config/Product.xcconfig` and add `Docs/RELEASE-<version>.md` (for example `RELEASE-3.0.0.md`, bilingual notes, absolute links or links to neighbouring docs only). After the merge into `main` the workflow `.github/workflows/build-artifacts.yml`:
+Releases are automatic. In a pull request raise `CURRENT_PROJECT_VERSION` in `Config/Product.xcconfig` and add `Docs/RELEASE-<version>.md` (for example `RELEASE-3.0.1.md`, bilingual notes, absolute links or links to neighbouring docs only). After the merge into `main` the workflow `.github/workflows/build-artifacts.yml`:
 
 1. builds the app from source on macOS 26;
 2. packages the DMG, the Chrome extension ZIP and `SHA256SUMS.txt`;
