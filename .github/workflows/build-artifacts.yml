@@ -61,6 +61,14 @@ jobs:
       - name: Package extension and checksums
         if: steps.version.outputs.skip != 'true'
         run: python3 script/package_browser.py
+      - name: Verify mounted DMG
+        if: steps.version.outputs.skip != 'true'
+        run: |
+          mount_dir="$(mktemp -d)"
+          trap 'hdiutil detach "$mount_dir" >/dev/null 2>&1 || true; rmdir "$mount_dir"' EXIT
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount_dir" dist/*.dmg
+          python3 script/verify_localized_package.py "$mount_dir"
+          codesign --verify --deep --strict "$mount_dir/Koto.app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.version.outputs.skip != 'true'
         with:
@@ -90,6 +98,12 @@ jobs:
       - run: python3 script/validate_localization.py
       - run: python3 -m unittest discover -s Tests -p LocalizationCatalogTests.py
       - run: node --experimental-vm-modules --test Tests/BrowserLocalizationTests.mjs
+      - run: |
+          node --check BrowserExtension/background.js
+          node --check BrowserExtension/page-translation.js
+          node --check BrowserExtension/popup.js
+          node --check BrowserExtension/i18n.js
+          node --check SafariExtension/background.js
       - name: SwiftLint correctness rules
         run: |
           bash script/install_swiftlint.sh

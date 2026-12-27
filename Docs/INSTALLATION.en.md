@@ -1,11 +1,11 @@
 [Русский](INSTALLATION.md) | **English**
 
-# Installing Koto 3.0.1
+# Installing Koto 3.2.0
 
-Apple Silicon, macOS 26+. Release checks were performed on macOS 27.2; macOS 26 runtime remains untested.
+Apple Silicon, macOS 26+.
 
-1. Download the DMG and SHA256SUMS.txt from [3.0.1](https://github.com/Slipcast-dev/translator-Koto/releases/tag/v3.0.1).
-2. Compare `shasum -a 256 Koto-3.0.1-24-arm64.dmg` with SHA256SUMS.txt.
+1. Download the DMG and SHA256SUMS.txt from [3.2.0](https://github.com/Slipcast-dev/translator-Koto/releases/tag/v3.2.0).
+2. Compare `shasum -a 256 Koto-3.2.0-25-arm64.dmg` with SHA256SUMS.txt.
 3. Open the DMG and drag Koto.app into Applications.
 4. Grant selection/OCR permissions through Koto Settings if needed.
 
@@ -19,15 +19,17 @@ Translating selected text needs Accessibility; screen regions and Live need Scre
 
 If Koto is turned on in the list but access does not appear, after a few seconds the panel offers “Reset and ask again” (runs `tccutil reset` for Koto only). Run Koto from Applications, not from a download or a disk image: macOS does not keep permissions for such a copy.
 
-## Chrome 0.1.7
+## Chrome 0.2.0
 
-In Koto Settings (“Chromium browser”) click “Install extension for Chrome”: Koto registers the native host, places the extension files in `~/Library/Application Support/dev.slipcast.koto/ChromeExtension`, and opens that folder and `chrome://extensions`. Chrome requires confirmation: turn on Developer mode, click “Load unpacked” and choose the folder that opened. Extension ID: `bodbmpckhpjhkkhhadamlbkddaikilok`. The “Enable browser bridge” switch only turns the extension on or off and removes nothing; “Remove extension” deletes the host registration and the files (the extension itself is removed in Chrome). After updating Koto, click “Install extension for Chrome” again and reload the extension. You can still use BrowserExtension from the DMG or Koto-Chrome-0.1.7.zip manually. On an HTTP(S) tab, click Koto and choose an action; internal Chrome pages are excluded. “Keep translating while I scroll” (off by default) continues with newly visible text until you press Cancel.
+In Koto Settings (“Chromium browser”) click “Install extension for Chrome”: Koto registers the native host, places the extension files in `~/Library/Application Support/dev.slipcast.koto/ChromeExtension`, and opens that folder and `chrome://extensions`. Chrome requires confirmation: turn on Developer mode, click “Load unpacked” and choose the folder that opened. Extension ID: `bodbmpckhpjhkkhhadamlbkddaikilok`. The “Enable browser bridge” switch only turns the extension on or off and removes nothing; “Remove extension” deletes the host registration and the files (the extension itself is removed in Chrome). After updating Koto, click “Install extension for Chrome” again and reload the extension. You can still use BrowserExtension from the DMG or Koto-Chrome-0.2.0.zip manually. On an HTTP(S) tab, click Koto and choose an action; internal Chrome pages are excluded. “Keep translating while I scroll” (off by default) continues with newly visible text until you press Cancel.
 
 If Apple language resources are unavailable, choose the same pair in Koto and click Translate. Complete preparation if offered, then retry the browser action.
 
-## Safari
+## Safari 0.2.0
 
 The Safari extension is embedded in Koto.app (`Contents/PlugIns/Koto Safari.appex`). Move Koto to Applications, launch it once, then use “Turn on in Safari” in the “Safari browser” section (it opens Safari's extension settings). This build is not signed with an Apple Developer ID, so first enable Safari's Develop → Allow Unsigned Extensions; the choice resets when Safari quits. The extension uses the same bridge and the same switch as Chrome. **Not verified in a real Safari:** the build, embedding, signing and the bridge client are tested automatically, but enabling the extension and translating inside Safari need a manual check on your Mac.
+
+Safari can connect to Koto’s bridge when the home directory is directly under the standard Users directory. Home directories on other volumes are outside the sandbox rules.
 
 ## Updating
 

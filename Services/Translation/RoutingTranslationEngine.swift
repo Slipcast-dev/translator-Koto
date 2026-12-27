@@ -50,7 +50,7 @@ final class RoutingTranslationEngine: TranslationEngine {
         let engine = selected
         let readiness = try await engine.readiness(for: request)
         try Task.checkCancellation()
-        snapshots[request.id] = engine
+        if case .installed = readiness { snapshots[request.id] = engine }
         return readiness
     }
     func translate(_ request: TranslationRequest) async throws -> TranslationResult {

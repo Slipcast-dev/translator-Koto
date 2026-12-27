@@ -1,6 +1,7 @@
 name: Repository checks
 on:
   push:
+    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -11,18 +12,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          submodules: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
+      - run: python3 script/verify_runtime_source.py
       - run: python3 script/validate_repository.py
       - run: python3 script/validate_localization.py
       - run: python3 -m unittest discover -s Tests -p LocalizationCatalogTests.py
       - run: node --experimental-vm-modules --test Tests/BrowserLocalizationTests.mjs
-      - run: node --check BrowserExtension/background.js && node --check BrowserExtension/popup.js && node --check BrowserExtension/i18n.js
+      - run: |
+          node --check BrowserExtension/background.js
+          node --check BrowserExtension/page-translation.js
+          node --check BrowserExtension/popup.js
+          node --check BrowserExtension/i18n.js
+          node --check SafariExtension/background.js
       - run: python3 -m py_compile script/*.py
+      - run: shellcheck script/*.sh
   swift:
     # arm64/macOS 26 совпадает с минимальной платформой приложения и harness.
     runs-on: macos-26

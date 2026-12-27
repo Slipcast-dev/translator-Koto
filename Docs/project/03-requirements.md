@@ -1,7 +1,7 @@
 # Техническое задание (ТЗ) — Translator Koto
 
-**Продукт:** Koto (Slipcast-Dev)  
-**Целевая версия:** 3.0.x  
+**Продукт:** Koto (Slipcast-Dev)
+**Целевая версия:** 3.2.0
 **Платформа:** macOS 26+, Apple Silicon (`arm64`)
 
 ---

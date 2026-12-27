@@ -9,6 +9,10 @@ only_rules:
   - redundant_discardable_let
   - unused_closure_parameter
   - legacy_constructor
+  - discouraged_optional_boolean
+  - unowned_variable_capture
+  - weak_delegate
+  - unused_optional_binding
 included:
   - App
   - Core

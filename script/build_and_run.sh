@@ -27,7 +27,7 @@ if [[ "$MODE" != "--build-only" ]]; then
               "$executable" == "$BUILD_ROOT/DerivedData/Build/Products/Release/Koto.app/Contents/MacOS/Koto" ]]; then
             /bin/kill "$app_pid" 2>/dev/null || true
             # Ждём только свой процесс, чтобы при переключении Debug/Release не оставить два экземпляра.
-            for wait_step in {1..30}; do
+            for _ in {1..30}; do
                 /bin/kill -0 "$app_pid" 2>/dev/null || break
                 /bin/sleep 0.1
             done
@@ -65,7 +65,7 @@ esac
 
 if [[ "$MODE" == "--verify" ]]; then
     # Проверка процесса ограничена по времени; GUI-приёмка выполняется отдельно.
-    for attempt in {1..40}; do
+    for _ in {1..40}; do
         while IFS= read -r app_pid; do
             [[ -n "$app_pid" ]] || continue
             executable="$(/bin/ps -p "$app_pid" -o comm= || true)"

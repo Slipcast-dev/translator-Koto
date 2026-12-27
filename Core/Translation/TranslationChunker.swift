@@ -53,6 +53,33 @@ enum TranslationChunker {
         return result
     }
 
+    /// Разбивает фрагменты по двум лимитам, сохраняя пробелы на их исходных позициях.
+    nonisolated static func batches(_ pieces: [TranslationPiece], maximumBytes: Int,
+                                    maximumItems: Int) -> [([TranslationPiece], [String])] {
+        var batches: [([TranslationPiece], [String])] = []
+        var index = 0
+        while index < pieces.count {
+            var group: [TranslationPiece] = []
+            var texts: [String] = []
+            var bytes = 0
+            groupLoop: while index < pieces.count {
+                let piece = pieces[index]
+                if case .text(let input) = piece {
+                    let cost = input.utf8.count
+                    if !texts.isEmpty && (texts.count >= maximumItems || bytes + cost > maximumBytes) {
+                        break groupLoop
+                    }
+                    texts.append(input)
+                    bytes += cost
+                }
+                group.append(piece)
+                index += 1
+            }
+            batches.append((group, texts))
+        }
+        return batches
+    }
+
     /// Проверяются URL и шаблонные placeholders, которые нельзя переводить или терять.
     nonisolated static func protectedFragments(in text: String) -> [String] {
         // Полноширинные скобки и знаки препинания CJK не входят в адрес: после него они идут без пробела.

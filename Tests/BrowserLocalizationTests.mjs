@@ -12,6 +12,18 @@ const catalogs = Object.fromEntries(await Promise.all(
   ]),
 ));
 const manifest = JSON.parse(await read("manifest.json"));
+const safariManifest = JSON.parse(await readFile(new URL("../SafariExtension/manifest.json", import.meta.url), "utf8"));
+const sharedSource = await read("page-translation.js");
+
+async function loadWorker(source, context) {
+  const worker = new vm.SourceTextModule(source, { context });
+  const shared = new vm.SourceTextModule(sharedSource, { context });
+  await worker.link((specifier) => {
+    assert.equal(specifier, "./page-translation.js");
+    return shared;
+  });
+  await worker.evaluate();
+}
 const identity = JSON.parse(await read("identity.json"));
 const html = await read("popup.html");
 const sources = Object.fromEntries(await Promise.all(
@@ -88,7 +100,7 @@ async function fixture(locale, preferences = { source: "en", target: "ja" }, num
     } },
     scripting: { async executeScript({ target, func, args = [] }) {
       state.targets.push(target);
-      if (state.applyDOM && args.length === 2) {
+      if (state.applyDOM && args.length === 3) {
         return [{ result: func(...args) }];
       }
       assert.ok(state.browserResults.length, "Unexpected browser injection");
@@ -133,12 +145,12 @@ async function fixture(locale, preferences = { source: "en", target: "ja" }, num
   };
   const injectedWindow = { __kotoSlipcastNodes: new Map() };
   const context = vm.createContext({
-    chrome, document, Intl: regionalIntl, window: injectedWindow,
+    chrome, document, Intl: regionalIntl, window: injectedWindow, location: { origin: "https://fixture.test" },
     URL, Map, Set, crypto: { randomUUID },
     setTimeout, clearTimeout, queueMicrotask,
     Option: class { constructor(text, value) { this.text = text; this.value = value; } },
   });
-  new vm.Script(sources["background.js"]).runInContext(context);
+  await loadWorker(sources[manifest.background.service_worker], context);
   const i18n = new vm.SourceTextModule(sources["i18n.js"], { context });
   await i18n.link(() => { throw new Error("Unexpected i18n dependency"); });
   const popup = new vm.SourceTextModule(sources["popup.js"], { context });
@@ -152,6 +164,9 @@ async function fixture(locale, preferences = { source: "en", target: "ja" }, num
 }
 
 test("catalogs, manifest, placeholders and extension identity", async () => {
+  assert.equal(manifest.background.type, "module");
+  assert.equal(safariManifest.background.type, "module");
+  assert.equal(safariManifest.version, manifest.version);
   assert.equal(manifest.default_locale, "en");
   assert.equal(manifest.key, identity.key);
   assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "nativeMessaging", "storage"]);
@@ -388,77 +403,72 @@ test("scroll following stops when the document is replaced", async () => {
   assert.equal(waits.length, 0);
 });
 
-const safariSource = await readFile(new URL("../SafariExtension/background.js", import.meta.url), "utf8");
+const safariSource = await readFile(new URL("../SafariExtension/" + safariManifest.background.service_worker, import.meta.url), "utf8");
 
-// Имитация длинной страницы с 25 000 закадровыми текстовыми узлами и видимым абзацем ниже.
-// Проверяет оба расширения (Chrome и Safari) на отсутствие обрыва по порогу 20 000 узлов.
-for (const [label, source] of [["Chrome", sources["background.js"]], ["Safari", safariSource]]) {
-  test(label + " collectVisible finds visible text past 25,000 offscreen nodes without scanning them", () => {
-    let rangeChecks = 0;
-    const makeContainer = (top, bottom, children) => ({
-      nodeType: 1,
-      matches: () => false,
-      closest: () => null,
-      getBoundingClientRect: () => ({ width: 800, height: bottom - top, top, bottom }),
-      children,
-    });
-    const makeText = (text, parent, top, bottom) => ({
-      nodeType: 3, textContent: text, parentElement: parent, top, bottom,
-    });
-    const sections = [];
-    for (let s = 0; s < 250; s++) {
-      const container = makeContainer(-50000 + s * 100, -49900 + s * 100, []);
-      for (let i = 0; i < 100; i++) container.children.push(makeText(`offscreen ${s}-${i}`, container, -50000, -49900));
-      sections.push(container);
-    }
-    const visibleSection = makeContainer(100, 200, []);
-    const visibleText = makeText("Visible paragraph past 25000 nodes", visibleSection, 120, 160);
-    visibleSection.children.push(visibleText);
-    sections.push(visibleSection);
-    const body = makeContainer(0, 800, sections);
-
-    const NodeFilter = { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 };
-    const document = {
-      body,
-      createTreeWalker(root, whatToShow, filter) {
-        const list = [];
-        const visit = (el) => {
-          for (const child of el.children || []) {
-            const decision = filter ? filter(child) : NodeFilter.FILTER_ACCEPT;
-            if (decision === NodeFilter.FILTER_REJECT) continue;
-            if (decision === NodeFilter.FILTER_ACCEPT) list.push(child);
-            if (child.nodeType === 1) visit(child);
-          }
-        };
-        visit(root);
-        let idx = 0;
-        return { nextNode: () => (idx < list.length ? list[idx++] : null) };
-      },
-      createRange() {
-        let target = null;
-        return {
-          selectNodeContents(n) { target = n; },
-          getBoundingClientRect() {
-            rangeChecks++;
-            return { width: 400, height: target.bottom - target.top, top: target.top, bottom: target.bottom };
-          },
-        };
-      },
-    };
-    const noopListener = { addListener() {} };
-    const api = { runtime: { id: "test", onMessage: noopListener }, scripting: {}, tabs: {} };
-    const ctx = vm.createContext({
-      chrome: api, browser: api, document, window: {}, location: { origin: "https://long.test" },
-      innerHeight: 800, NodeFilter, getComputedStyle: () => ({ visibility: "visible", display: "block" }),
-      Map, WeakMap, Set, URL, crypto: { randomUUID }, setTimeout, clearTimeout,
-    });
-    new vm.Script(source).runInContext(ctx);
-    const result = ctx.collectVisible(true);
-    assert.equal(result.segments.length, 1);
-    assert.equal(result.segments[0].text, "Visible paragraph past 25000 nodes");
-    assert.ok(rangeChecks <= 5, `expected offscreen pruning, got ${rangeChecks} range checks`);
+// Для модулей обоих расширений проверяем один и тот же реальный код сборщика.
+test("visible fixed text survives an offscreen ancestor; paint containment prunes 25,000 nodes", async () => {
+  let rangeChecks = 0;
+  const makeContainer = (top, bottom, children, style = {}) => ({
+    nodeType: 1,
+    matches: () => false,
+    closest: () => null,
+    getBoundingClientRect: () => ({ width: 800, height: bottom - top, top, bottom }),
+    children,
+    style,
   });
-}
+  const makeText = (text, parent, top, bottom) => ({
+    nodeType: 3, textContent: text, parentElement: parent, top, bottom,
+  });
+  const sections = [];
+  for (let s = 0; s < 250; s++) {
+    const container = makeContainer(-50000 + s * 100, -49900 + s * 100, [], { contain: "paint" });
+    for (let i = 0; i < 100; i++) container.children.push(makeText("offscreen", container, -50000, -49900));
+    sections.push(container);
+  }
+  const fixed = makeContainer(100, 200, [], { position: "fixed" });
+  fixed.children.push(makeText("Visible fixed text", fixed, 120, 160));
+  sections.push(makeContainer(-200, -100, [fixed], { overflow: "visible" }));
+  sections.push(makeContainer(-200, -100, [makeContainer(100, 200, [], { position: "absolute" })]));
+  const absolute = sections.at(-1).children[0];
+  absolute.children.push(makeText("Visible absolute text", absolute, 120, 160));
+  const body = makeContainer(0, 800, sections);
+  const NodeFilter = { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 };
+  const document = {
+    body,
+    createTreeWalker(root, whatToShow, filter) {
+      function* visit(element) {
+        for (const child of element.children) {
+          const decision = filter(child);
+          if (decision === NodeFilter.FILTER_REJECT) continue;
+          if (decision === NodeFilter.FILTER_ACCEPT) yield child;
+          if (child.nodeType === 1) yield* visit(child);
+        }
+      }
+      const nodes = visit(root);
+      return { nextNode: () => nodes.next().value };
+    },
+    createRange() {
+      let target;
+      return {
+        selectNodeContents(node) { target = node; },
+        getBoundingClientRect() {
+          rangeChecks++;
+          return { width: 400, height: target.bottom - target.top, top: target.top, bottom: target.bottom };
+        },
+      };
+    },
+  };
+  const context = vm.createContext({
+    document, window: {}, location: { origin: "https://long.test" }, innerHeight: 800, NodeFilter,
+    getComputedStyle: (element) => ({ visibility: "visible", display: "block", ...element.style }),
+  });
+  const shared = new vm.SourceTextModule(sharedSource, { context });
+  await shared.link(() => { throw new Error("Unexpected page module dependency"); });
+  await shared.evaluate();
+  const result = shared.namespace.collectVisible(true);
+  assert.deepEqual(Array.from(result.segments, ({text}) => text), ["Visible fixed text", "Visible absolute text"]);
+  assert.equal(rangeChecks, 2);
+});
 
 test("Safari worker batches explicit source and isolates automatic source", async () => {
   const sent = [];
@@ -484,7 +494,7 @@ test("Safari worker batches explicit source and isolates automatic source", asyn
   const ctx = vm.createContext({
     browser, Map, WeakMap, Set, URL, crypto: { randomUUID }, setTimeout, clearTimeout,
   });
-  new vm.Script(safariSource).runInContext(ctx);
+  await loadWorker(safariSource, ctx);
   const call = (msg) => new Promise((resolve) => listener(msg, { id: "safari-ext" }, resolve));
   await call({ action: "page", source: "en", target: "ru", follow: false });
   assert.equal(sent.length, 1);
