@@ -3,7 +3,7 @@
 Current release: **3.2.0**, Chrome **0.2.0**.
 
 <p align="center"><img src="Docs/assets/banner.png" alt="Koto — Translate. Stay in flow. Native macOS translator by Slipcast-Dev" width="100%"></p>
-<p align="center"><img alt="Version 3.2.0" src="https://img.shields.io/badge/release-3.2.0-efb366"> <img alt="macOS 26+" src="https://img.shields.io/badge/macOS-26%2B-333333"> <img alt="Apple Silicon" src="https://img.shields.io/badge/architecture-arm64-333333"> <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-F05138"> <a href="https://github.com/Slipcast-dev/translator-Koto/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Slipcast-dev/translator-Koto?style=flat&logo=github&color=efb366"></a> <a href="https://github.com/Slipcast-dev/translator-Koto/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Slipcast-dev/translator-Koto/total?style=flat&logo=github&color=efb366"></a></p>
+<p align="center"><a href="https://github.com/Slipcast-dev/translator-Koto/releases/latest"><img alt="Version 3.2.0" src="https://flat.badgen.net/badge/release/3.2.0/efb366"></a> <img alt="macOS 26+" src="https://flat.badgen.net/badge/macOS/26%2B/333333"> <img alt="Apple Silicon" src="https://flat.badgen.net/badge/architecture/arm64/333333"> <img alt="Swift 6" src="https://flat.badgen.net/badge/Swift/6/F05138"> <a href="https://github.com/Slipcast-dev/translator-Koto/stargazers"><img alt="Stars" src="https://flat.badgen.net/github/stars/Slipcast-dev/translator-Koto?color=efb366&icon=github"></a> <a href="https://github.com/Slipcast-dev/translator-Koto/releases"><img alt="Downloads" src="https://flat.badgen.net/github/assets-dl/Slipcast-dev/translator-Koto?color=efb366&icon=github"></a></p>
 
 # Koto · Slipcast-Dev
 
