@@ -8,12 +8,34 @@ nonisolated struct AppVersion: Comparable, Sendable, Equatable {
     let major: Int
     let minor: Int
     let patch: Int
-    let stable: Bool
+    enum Channel: Int, Sendable {
+        case alpha, beta, rc, stable
+
+        init?(label: String) {
+            switch label.lowercased() {
+            case "alpha": self = .alpha
+            case "beta": self = .beta
+            case "rc": self = .rc
+            case "": self = .stable
+            default: return nil
+            }
+        }
+
+        var suffix: String {
+            switch self {
+            case .alpha: "-alpha"
+            case .beta: "-beta"
+            case .rc: "-rc"
+            case .stable: ""
+            }
+        }
+    }
+    let channel: Channel
     let build: Int
 
-    var display: String { "\(major).\(minor).\(patch)" + (stable ? "" : "-alpha") + " (\(build))" }
+    var display: String { "\(major).\(minor).\(patch)\(channel.suffix) (\(build))" }
 
-    private var key: [Int] { [major, minor, patch, stable ? 1 : 0, build] }
+    private var key: [Int] { [major, minor, patch, channel.rawValue, build] }
     static func < (left: Self, right: Self) -> Bool { left.key.lexicographicallyPrecedes(right.key) }
 
     /// Тег вида v0.1.0-alpha.14 или v0.2.0; build стабильного выпуска берётся из имени DMG.
@@ -25,19 +47,25 @@ nonisolated struct AppVersion: Comparable, Sendable, Equatable {
             Range(match.range(at: index), in: tag).map { String(tag[$0]) }
         }
         guard let major = group(1).flatMap(Int.init), let minor = group(2).flatMap(Int.init),
-              let patch = group(3).flatMap(Int.init) else { return nil }
-        let stable = group(4) == nil
-        return AppVersion(major: major, minor: minor, patch: patch, stable: stable,
-                          build: group(5).flatMap(Int.init) ?? assetBuild ?? 0)
+              let patch = group(3).flatMap(Int.init),
+              let channel = Channel(label: group(4) ?? "") else { return nil }
+        let build: Int
+        if let suffix = group(5) {
+            guard let number = Int(suffix) else { return nil }
+            build = number
+        } else {
+            build = assetBuild ?? 0
+        }
+        return AppVersion(major: major, minor: minor, patch: patch, channel: channel, build: build)
     }
 
     nonisolated static func bundle(_ info: [String: Any]) -> AppVersion? {
         guard let short = info["CFBundleShortVersionString"] as? String,
               let build = (info["CFBundleVersion"] as? String).flatMap(Int.init),
               let base = parse(tag: short) else { return nil }
-        let channel = info["KotoReleaseChannel"] as? String ?? ""
+        guard let channel = Channel(label: info["KotoReleaseChannel"] as? String ?? "") else { return nil }
         return AppVersion(major: base.major, minor: base.minor, patch: base.patch,
-                          stable: channel.isEmpty, build: build)
+                          channel: channel == .stable ? base.channel : channel, build: build)
     }
 }
 
@@ -279,9 +307,13 @@ nonisolated enum UpdateInstaller {
     /// и удаляет резервные копии отложенного обновления рядом с bundle.
     nonisolated static func confirmLaunch(workDirectory: URL = updatesDirectory,
                                           bundleURL: URL = Bundle.main.bundleURL) {
-        if FileManager.default.fileExists(atPath: workDirectory.path) {
-            try? Data().write(to: workDirectory.appendingPathComponent(launchMarkerName))
-        }
+        var metadata = stat()
+        if lstat(workDirectory.path, &metadata) == 0 {
+            do {
+                try PrivateStorage.ensureDirectory(workDirectory)
+                try PrivateStorage.write(Data(), to: workDirectory.appendingPathComponent(launchMarkerName))
+            } catch { return } // Без маркера помощнику ещё может понадобиться резервная копия.
+        } else if errno != ENOENT { return }
         let parent = bundleURL.deletingLastPathComponent()
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: parent.path) else { return }
         for name in names where name.hasPrefix(previousBackupPrefix) && name.hasSuffix(".app") {
@@ -336,9 +368,10 @@ nonisolated enum UpdateInstaller {
                                   bundleIdentifier: String) async throws -> URL {
         let parent = target.deletingLastPathComponent()
         guard FileManager.default.isWritableFile(atPath: parent.path) else { throw UpdateFailure.notWritable }
+        try PrivateStorage.ensureDirectory(workDirectory)
         let mount = workDirectory.appendingPathComponent("mount-" + UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
+        try PrivateStorage.ensureDirectory(mount)
+        defer { _ = rmdir(mount.path) }
         // Монтирование на занятой системе иногда отказывает с первого раза: три попытки с короткой паузой.
         var attached = false
         for attempt in 1...3 where !attached {
@@ -355,7 +388,6 @@ nonisolated enum UpdateInstaller {
         guard attached else { throw UpdateFailure.mountFailed }
         func detach() async {
             _ = try? await UpdateProcess.run("/usr/bin/hdiutil", ["detach", mount.path, "-force"], timeout: 60)
-            try? FileManager.default.removeItem(at: mount)
         }
         do {
             let app = mount.appendingPathComponent("Koto.app")
@@ -368,8 +400,13 @@ nonisolated enum UpdateInstaller {
             let check = try await UpdateProcess.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path], timeout: 120)
             guard check.status == 0 else { throw UpdateFailure.signature }
             let staged = parent.appendingPathComponent(".Koto-update-" + UUID().uuidString + ".app", isDirectory: true)
-            let copy = try await UpdateProcess.run("/usr/bin/ditto", [app.path, staged.path], timeout: 300)
-            guard copy.status == 0 else { try? FileManager.default.removeItem(at: staged); throw UpdateFailure.helperFailed }
+            do {
+                let copy = try await UpdateProcess.run("/usr/bin/ditto", [app.path, staged.path], timeout: 300)
+                guard copy.status == 0 else { throw UpdateFailure.helperFailed }
+            } catch {
+                try? FileManager.default.removeItem(at: staged)
+                throw error
+            }
             await detach()
             return staged
         } catch {
@@ -382,9 +419,9 @@ nonisolated enum UpdateInstaller {
     nonisolated static func launchSwap(staged: URL, target: URL, processID: Int32, relaunch: Bool,
                                        workDirectory: URL, opener: String = "/usr/bin/open",
                                        launchTimeoutSeconds: Int = 60) throws {
+        try PrivateStorage.ensureDirectory(workDirectory)
         let script = workDirectory.appendingPathComponent("swap-" + UUID().uuidString + ".sh")
-        try swapScript.write(to: script, atomically: true, encoding: .utf8)
-        guard chmod(script.path, 0o700) == 0 else { throw UpdateFailure.helperFailed }
+        try PrivateStorage.write(Data(swapScript.utf8), to: script)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = [script.path, String(processID), staged.path, target.path, relaunch ? "1" : "0",
@@ -393,6 +430,9 @@ nonisolated enum UpdateInstaller {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { throw UpdateFailure.helperFailed }
+        do { try process.run() } catch {
+            try? FileManager.default.removeItem(at: script)
+            throw UpdateFailure.helperFailed
+        }
     }
 }

@@ -1,7 +1,7 @@
 # Handoff для ИИ-агентов (Codex / Claude Code / Antigravity)
 
-**Проект:** Koto (`dev.slipcast.koto`) · **Текущая версия:** `3.0.1` (build `24`) · **Расширения:** `0.1.7`  
-**Дата актуализации:** 2026-12-01 · **Ветка:** `main`
+**Проект:** Koto (`dev.slipcast.koto`) · **Текущая версия:** `3.2.0` (build `25`) · **Расширения:** `0.2.0`
+**Ветка:** `main`
 
 Этот файл предназначен для быстрого и безошибочного подхвата разработки любым ИИ-агентом (OpenAI Codex, Claude Code, Google Antigravity) без повторного полного сканирования репозитория.
 
@@ -18,16 +18,13 @@
   - Коммит, push, релиз и удаление данных — только по явному поручению пользователя.
   - Лицензия собственного кода — проприетарная (`LICENSE`); копии до `alpha.15` включительно остаются на условиях MIT.
 
-## 2. Что уже сделано в `3.0.1` (по итогам аудита 2026-12-01)
+## 2. Изменения выпуска 3.2.0
 
-Все 6 программных замечаний аудита закрыты и покрыты регрессионными тестами:
-
-1. **P1 · `Services/Product/TranslationStore.swift`:** введён единый лимит `maximumStorageBytes = 8_388_608` (8 MiB) на чтение и запись, двоичное усечение старых записей памяти (`fitToByteLimit`) и автоматическое восстановление legacy-файлов до 32 MiB с компактной перезаписью.
-2. **P1 · `Services/Update/UpdateService.swift` + `Tests/UpdateTests.swift`:** при отложенном обновлении (`RELAUNCH != 1`) прежний bundle сохраняется рядом как `.Koto-previous-<pid>.app` и удаляется только в `UpdateInstaller.confirmLaunch(...)` после подтверждённого запуска новой версии.
-3. **P2 · `Services/Capture/SelectionCaptureService.swift` + `Features/Capture/CaptureCoordinator.swift`:** запасной `Cmd+C` отключён при активном облачном движке; при локальном захвате принимается только ровно одно изменение буфера (`before + 1`), а восстановление не затирает более новую копию пользователя.
-4. **P2 · `BrowserExtension/background.js` + `SafariExtension/background.js`:** `collectVisible` использует `TreeWalker` с фильтром (`FILTER_REJECT` для скрытых и закадровых контейнеров) и не обрывается после 20 000 узлов.
-5. **P2 · `Services/Cloud/CloudTranslationEngine.swift` + `Services/Local/LocalTranslationEngine.swift`:** реальная пакетная отправка (`q`/`texts` до 16 фрагментов за один HTTP-запрос в облаке; JSON-массив `translations` до 8 коротких фрагментов с построчным fallback в Qwen).
-6. **P3 · `.swiftlint.yml` + `Tests/BrowserLocalizationTests.mjs`:** `SafariExtension` добавлен в SwiftLint (`97` файлов, 0 нарушений); добавлены общие тесты длинных страниц (25 000 узлов) для Chrome и Safari и тесты пакетного режима Safari.
+- Фоновый runtime выгружается после освобождения слота инференса. Построчный повтор нужен только при непригодном ответе модели.
+- Cloud читает Keychain вне главного актора и отменяет старую операцию при повторном вызове.
+- Браузерные workers берут общий модуль из BrowserExtension/page-translation.js. Навигационная привязка остаётся в адаптерах.
+- Updater различает каналы предварительного выпуска. Рабочий каталог, точка монтирования и маркер используют PrivateStorage.
+- Проверка gitlink, закреплённого дерева llama.cpp, обоих workers и Bash-скриптов входит в CI.
 
 ## 3. Карта критичных модулей
 
@@ -57,7 +54,7 @@ python3 -B -m unittest discover -s Tests -p LocalizationCatalogTests.py
 node --experimental-vm-modules --test Tests/BrowserLocalizationTests.mjs
 swiftlint lint --strict --config .swiftlint.yml
 
-# Полный детерминированный набор Swift-тестов (14 прогонов)
+# Полный детерминированный набор Swift-тестов
 # Примечание: в песочницах macOS swift-plugin-server (@Observable) требует запуска вне sandbox-exec.
 bash script/test_swift_ci.sh
 

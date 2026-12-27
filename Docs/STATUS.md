@@ -1,14 +1,12 @@
 **Русский** | [English](STATUS.en.md)
 
-# Koto 3.0.1 · Chrome 0.1.7
+# Koto 3.2.0 · Chrome / Safari 0.2.0
 
-Slipcast-Dev · arm64/macOS 26+. Проверки выпуска выполнялись на macOS 27.2 / Xcode 27.2.
+Slipcast-Dev · arm64/macOS 26+.
 
 ## Состояние
 
-Выпуск 3.0.1: подпись ad hoc, без Developer ID и notarization — macOS может блокировать запуск. Файлы выпуска собираются workflow GitHub из исходников и подтверждаются attestation ([release notes](RELEASE-3.0.1.md)). Модель Qwen в поставку не входит и ставится кнопкой в настройках.
-
-Перед выпуском 01.12.2026 локально прошли: `test_regressions.sh` (89 проверок, включая байтовый лимит памяти > 8 MiB, отложенное обновление и пакетную группировку облака), 23 теста расширений Chrome и Safari (включая длинные страницы на 25 000 узлов), 12 тестов каталогов локализации, `SwiftLint --strict` (97 файлов, включая `SafariExtension`), проверки репозитория, локализации и исходников `llama.cpp`.
+Выпуск 3.2.0: подпись ad hoc, без Developer ID и notarization — macOS может блокировать запуск. Файлы выпуска собираются workflow GitHub из исходников и подтверждаются attestation ([release notes](RELEASE-3.2.0.md)). Модель Qwen в поставку не входит и ставится кнопкой в настройках.
 
 ## Лицензия и выпуски
 
@@ -16,11 +14,14 @@ Koto распространяется по [проприетарной лице�
 
 ## Автоматические проверки
 
-`bash script/test_swift_ci.sh` (14 прогонов: Swift-наборы, обновление на настоящих DMG, клиент моста Safari, проверка длинного пути сокета), интеграция моста (`script/test_bridge_integration.py`), SwiftLint `--strict`, проверки репозитория и локализации (`script/validate_repository.py`, `script/validate_localization.py`), тесты Chrome. CI GitHub выполняет сборку на macOS 26, SwiftLint, Swift-наборы, CodeQL и Dependency Review.
+`bash script/test_swift_ci.sh` (проверки: Swift-наборы, обновление на настоящих DMG, клиент моста Safari, проверка длинного пути сокета), интеграция моста (`script/test_bridge_integration.py`), SwiftLint `--strict`, проверки репозитория и локализации (`script/validate_repository.py`, `script/validate_localization.py`), тесты Chrome. CI GitHub выполняет сборку на macOS 26, SwiftLint, Swift-наборы, CodeQL и Dependency Review.
+
+Результаты сборки, CodeQL и выпуска доступны в [GitHub Actions](https://github.com/Slipcast-dev/translator-Koto/actions). Проверки исходников включают gitlink и манифест файлов llama.cpp, ShellCheck и оба браузерных расширения.
+
+Правила песочницы Safari покрывают домашние каталоги в стандартной папке Users. Шаги настройки описаны в [инструкции](INSTALLATION.md#safari-020).
 
 ## Не проверено
 
-- Новое в 3.0.0 вживую в приложении: метка и значок Live, запись горячих клавиш, панели импорта и экспорта фраз, прогресс с настоящими Qwen и облаком, перевод при прокрутке внутри Chrome и Safari, откат настоящего обновления, подпись собственным сертификатом.
 - Полная интерактивная приёмка на macOS 26, Live (длительность, энергия, задержки), сон/пробуждение, широкая матрица приложений.
 - Работа расширения Safari внутри Safari (сборка, встраивание, подпись и клиент моста проверены; включение расширения и перевод в Safari — нет). Сборка требует «Разрешить неподписанные расширения» в Safari.
 - Реальные аккаунты Google и Yandex, озвучивание, автозапуск.

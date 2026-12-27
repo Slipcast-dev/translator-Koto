@@ -1,7 +1,7 @@
 # Описание проекта Koto
 
-**Версия:** 3.0.1 (build 24) · **Расширения Chrome / Safari:** 0.1.7  
-**Разработчик:** Slipcast-Dev · **Bundle ID:** `dev.slipcast.koto`  
+**Версия:** 3.2.0 (build 25) · **Расширения Chrome / Safari:** 0.2.0
+**Разработчик:** Slipcast-Dev · **Bundle ID:** `dev.slipcast.koto`
 **Платформа:** macOS 26+, Apple Silicon (`arm64`), Swift 6
 
 ---
@@ -39,10 +39,10 @@
 - `BrowserExtension/` и `SafariExtension/` — расширения Chrome (Manifest V3) и Safari (Web Extension + App Extension).
 - `ThirdParty/` — сабмодуль `llama.cpp` и lock-файлы (`llama-lock.json`, `model-lock.json`, `llama-source-files.json`).
 - `Tests/` и `script/` — автономные Swift/Python/Node-тесты, скрипты сборки, упаковки, валидации и CI (`test_swift_ci.sh`).
-- `Docs/` и `Документация/` — публичная двуязычная документация (`ru`/`en`) и проектная документация.
+- `Docs/` и `Docs/project/` — публичная двуязычная документация (`ru`/`en`) и проектная документация.
 
 ## 5. Лицензия и распространение
 
-- Собственный код Koto распространяется по [проприетарной лицензии](../LICENSE) (копии до `alpha.15` включительно остаются на условиях MIT).
-- Сторонние компоненты сохраняют свои лицензии ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)).
+- Собственный код Koto распространяется по [проприетарной лицензии](../../LICENSE) (копии до `alpha.15` включительно остаются на условиях MIT).
+- Сторонние компоненты сохраняют свои лицензии ([THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)).
 - Публичные релизы собираются в GitHub Actions из исходников, подписываются ad hoc (без Apple Developer ID / notarization) и сопровождаются GitHub Artifact Attestations.

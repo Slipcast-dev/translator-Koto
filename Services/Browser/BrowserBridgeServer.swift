@@ -140,7 +140,7 @@ private final class BrowserBridgeClient {
     private var handshakeDeadline: Task<Void, Never>?
     private var partialDeadline: Task<Void, Never>?
     private var idleDeadline: Task<Void, Never>?
-    private var jobs: [String: (Task<Void, Never>, any TranslationEngine)] = [:]
+    private var jobs: [String: (id: String, ticket: UUID, task: Task<Void, Never>, engine: any TranslationEngine)] = [:]
 
     init(id: UUID, connection: NWConnection, token: String, makeEngine: @escaping () -> any TranslationEngine,
          reserveID: @escaping (String) -> Bool, admit: @escaping (Int) -> Bool, onClose: @escaping () -> Void) {
@@ -203,24 +203,26 @@ private final class BrowserBridgeClient {
         switch message.type {
         case .ping: send(BridgeEnvelope(id: message.id, type: .pong))
         case .cancel:
-            if let target = message.payload["requestID"], let (task, engine) = jobs.removeValue(forKey: target) {
-                task.cancel(); engine.cancel()
-                send(BridgeEnvelope(id: target, type: .error, payload: ["code":"cancelled"]))
+            if let target = message.payload["requestID"], let job = jobs.removeValue(forKey: target.lowercased()) {
+                job.task.cancel(); job.engine.cancel()
+                send(BridgeEnvelope(id: job.id, type: .error, payload: ["code":"cancelled"]))
             }
             send(BridgeEnvelope(id: message.id, type: .pong))
         case .translate:
             guard let origin = message.payload["pageOrigin"], TranslationPrivacy.browserOriginAllowed(origin) else { fail(message.id, "excluded_page"); return }
             guard jobs.count < 4 else { fail(message.id, "busy"); return }
-            guard reserveID(message.id) else { fail(message.id, "duplicate_request"); return }
+            let jobKey = message.id.lowercased()
+            guard jobs[jobKey] == nil, reserveID(jobKey) else { fail(message.id, "duplicate_request"); return }
             guard let text = message.payload["text"], text.count <= 20_000,
                   let target = message.payload["target"], Self.languageID(target) else { fail(message.id, "invalid_request"); return }
             let source = message.payload["source"] ?? "auto"
             guard source == "auto" || Self.languageID(source) else { fail(message.id, "invalid_language"); return }
             guard admit(text.count) else { fail(message.id, "rate_limited"); return }
             let engine = makeEngine()
+            let ticket = UUID()
             let task = Task { [weak self] in
                 guard let self else { return }
-                defer { self.jobs.removeValue(forKey: message.id) }
+                defer { if self.jobs[jobKey]?.ticket == ticket { self.jobs.removeValue(forKey: jobKey) } }
                 do {
                     let request = try TranslationRequest(text: text,
                         source: source == "auto" ? nil : TranslationLanguage(id: source),
@@ -246,7 +248,7 @@ private final class BrowserBridgeClient {
                     }
                 }
             }
-            jobs[message.id] = (task, engine)
+            jobs[jobKey] = (message.id, ticket, task, engine)
         default: close()
         }
     }
@@ -278,7 +280,7 @@ private final class BrowserBridgeClient {
         guard !closed else { return }
         closed = true
         handshakeDeadline?.cancel(); partialDeadline?.cancel(); idleDeadline?.cancel()
-        for (task, engine) in jobs.values { task.cancel(); engine.cancel() }
+        for job in jobs.values { job.task.cancel(); job.engine.cancel() }
         jobs.removeAll()
         connection.cancel()
         onClose()

@@ -18,7 +18,7 @@ def main() -> None:
     dist.mkdir(exist_ok=True)
     with zipfile.ZipFile(dist / f'Koto-Chrome-{version}.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(source.rglob('*')):
-            if path.is_file():
+            if path.is_file() and path.name != ".DS_Store":
                 archive.write(path, path.relative_to(ROOT))
     records = []
     for path in sorted(dist.iterdir()):

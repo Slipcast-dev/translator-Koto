@@ -2,25 +2,21 @@
 # Воспроизводимая сборка официального llama.cpp: точный commit и локальные инструменты.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PIN="7894e8b92481a8bb8ffe94f73b656ffe0dd01e10"
+PIN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])' "$ROOT_DIR/ThirdParty/llama-lock.json")"
+[[ "$PIN" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid llama.cpp commit in source lock." >&2; exit 1; }
 SOURCE_DIR="$ROOT_DIR/ThirdParty/llama.cpp"
 CMAKE="$ROOT_DIR/build/tooling/bin/cmake"
 NINJA="$ROOT_DIR/build/tooling/bin/ninja"
+if [[ ! -f "$SOURCE_DIR/CMakeLists.txt" ]]; then
+    git clone --no-checkout https://github.com/ggml-org/llama.cpp.git "$SOURCE_DIR"
+    git -C "$SOURCE_DIR" checkout --detach "$PIN"
+fi
+python3 "$ROOT_DIR/script/verify_runtime_source.py"
 if [[ ! -x "$CMAKE" || ! -x "$NINJA" ]]; then
     python3 -m venv "$ROOT_DIR/build/tooling"
     "$ROOT_DIR/build/tooling/bin/python" -m pip install --require-hashes --only-binary=:all: \
         -r "$ROOT_DIR/script/requirements-build.txt"
 fi
-if [[ ! -f "$SOURCE_DIR/CMakeLists.txt" ]]; then
-    git clone --no-checkout https://github.com/ggml-org/llama.cpp.git "$SOURCE_DIR"
-    git -C "$SOURCE_DIR" checkout --detach "$PIN"
-fi
-if [[ -d "$SOURCE_DIR/.git" ]]; then
-[[ "$(git -C "$SOURCE_DIR" rev-parse HEAD)" == "$PIN" ]] || {
-    echo "llama.cpp source commit differs from the reviewed pin." >&2; exit 1;
-}
-fi
-python3 "$ROOT_DIR/script/verify_runtime_source.py"
 # Статическая линковка и embedded Metal исключают зависимость от Homebrew на Mac пользователя.
 # UI/HTTPS отключены: runtime получает локальный файл и запросы Koto по приватному AF_UNIX.
 "$CMAKE" -S "$SOURCE_DIR" -B "$ROOT_DIR/build/llama" -G Ninja \
@@ -44,4 +40,4 @@ codesign --force --sign - "$ROOT_DIR/Resources/LocalRuntime/koto-runtime-launche
 # Прежний каталог удаляется: иначе cp -R вкладывает копию в licenses/licenses при каждой сборке.
 rm -rf "$ROOT_DIR/Resources/LocalRuntime/licenses"
 cp -R "$SOURCE_DIR/licenses" "$ROOT_DIR/Resources/LocalRuntime/licenses"
-python3 -c 'import pathlib,hashlib,json,sys; r=pathlib.Path(sys.argv[1]); value={"commit":"7894e8b92481a8bb8ffe94f73b656ffe0dd01e10","runtimeSHA256":hashlib.sha256((r/"llama-server").read_bytes()).hexdigest(),"launcherSHA256":hashlib.sha256((r/"koto-runtime-launcher").read_bytes()).hexdigest()}; (r/"manifest.json").write_text(json.dumps(value,indent=2)+"\n"); print(json.dumps(value))' "$ROOT_DIR/Resources/LocalRuntime"
+python3 -c 'import pathlib,hashlib,json,sys; r=pathlib.Path(sys.argv[1]); value={"commit":sys.argv[2],"runtimeSHA256":hashlib.sha256((r/"llama-server").read_bytes()).hexdigest(),"launcherSHA256":hashlib.sha256((r/"koto-runtime-launcher").read_bytes()).hexdigest()}; (r/"manifest.json").write_text(json.dumps(value,indent=2)+"\n"); print(json.dumps(value))' "$ROOT_DIR/Resources/LocalRuntime" "$PIN"

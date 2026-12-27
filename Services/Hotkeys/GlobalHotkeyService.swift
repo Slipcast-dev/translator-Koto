@@ -44,6 +44,9 @@ final class GlobalHotkeyService {
         return nil
     }
 
+    // Carbon доставляет события на главном run loop. Снимаем обработчик на том же акторе.
+    isolated deinit { unregister() }
+
     func unregister() {
         for reference in registrations { UnregisterEventHotKey(reference) }
         registrations.removeAll()

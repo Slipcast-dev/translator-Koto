@@ -57,6 +57,16 @@ import Foundation
         try check(AppVersion.parse(tag: "v1.0.0", assetBuild: 20)! > AppVersion.parse(tag: "v0.1.0-alpha.19")!, "1.0.0 newer than every alpha")
         try check(UpdateCatalog.buildNumber(inAssetName: "Koto-1.0.0-20-arm64.dmg") == 20, "build number read from the 1.0.0 file name")
         try check(AppVersion.parse(tag: "v1.0.0", assetBuild: 20)!.display == "1.0.0 (20)", "stable version shown without alpha")
+        let alpha = AppVersion.parse(tag: "v3.2.0-alpha.99")
+        let beta = AppVersion.parse(tag: "v3.2.0-beta.1")
+        let rc = AppVersion.parse(tag: "v3.2.0-RC.1")
+        let stable = AppVersion.parse(tag: "v3.2.0", assetBuild: 25)
+        let channels = [alpha, beta, rc, stable].compactMap { $0 }
+        try check(channels.count == 4 && channels == channels.sorted() && Set(channels.map(\.display)).count == 4,
+                  "alpha, beta, rc and stable have distinct precedence and displays")
+        try check(rc?.display == "3.2.0-rc (1)", "rc shown in release list")
+        try check(AppVersion.bundle(["CFBundleShortVersionString": "3.2.0", "CFBundleVersion": "1",
+                                     "KotoReleaseChannel": "RC"]) == rc, "bundle and tag use the same release channel")
         let name15 = "Koto-0.1.0-15-arm64-preview-ci.dmg"
         let feed = "[" + [
             releaseJSON(tag: "v0.1.0-alpha.14", dmg: "Koto-0.1.0-14-arm64-preview-ci.dmg", size: 1000),

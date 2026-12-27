@@ -3511,6 +3511,24 @@
         }
       }
     },
+    "The provider rejected the request. Check the language pair.": {
+      "comment": "Ошибка HTTP 400 облачного перевода без публикации ответа сервера.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The provider rejected the request. Check the language pair."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Провайдер отклонил запрос. Проверьте языковую пару."
+          }
+        }
+      }
+    },
     "The selected engine does not support this language pair.": {
       "comment": "Пользовательская строка: Core/Translation/TranslationModels.swift. Переводить целиком; коды, бренды и параметры сохранять.",
       "extractionState": "manual",

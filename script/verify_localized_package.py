@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import plistlib
 from pathlib import Path
 import re
 import subprocess
@@ -35,9 +36,17 @@ def verify(directory: Path) -> dict[str, int | str]:
     requirement = subprocess.run(["/usr/bin/codesign", "-d", "-r-", str(app)], capture_output=True, text=True)
     if 'designated => identifier "dev.slipcast.koto"' not in requirement.stdout + requirement.stderr:
         raise ValueError("Application signature must use the stable identifier requirement")
+    safari = app / "Contents/PlugIns/Koto Safari.appex/Contents/Resources"
+    if digest(safari / "page-translation.js") != digest(ROOT / "BrowserExtension/page-translation.js"):
+        raise ValueError("Safari shared page translation module is stale")
+    with (app / "Contents/Info.plist").open("rb") as handle:
+        metadata = plistlib.load(handle)
+    version = metadata["CFBundleShortVersionString"]
+    if set((directory / "Docs").glob("RELEASE-*.md")) != {directory / "Docs" / f"RELEASE-{version}.md"}:
+        raise ValueError("Installer must contain only the current release notes")
     browser_files = 0
     for source in (ROOT / "BrowserExtension").rglob("*"):
-        if source.is_file():
+        if source.is_file() and source.name != ".DS_Store":
             relative = source.relative_to(ROOT / "BrowserExtension")
             target = directory / "BrowserExtension" / relative
             if not target.is_file() or digest(source) != digest(target):

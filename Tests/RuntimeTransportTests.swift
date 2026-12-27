@@ -4,6 +4,39 @@ import CryptoKit
 
 /// Настоящие Unix-сокеты и kernel peer PID; подменяется только HTTP-сервер без модели.
 @main struct RuntimeTransportTests {
+    static func checkIdleShutdown() async throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["10"]
+        try child.run()
+
+        let runtime = LocalRuntimeSupervisor(idleTimeout: .milliseconds(100))
+        runtime.useRunningProcessForTests(child)
+        defer { runtime.stop() }
+        _ = try await runtime.start()
+        try await runtime.gate.acquire()
+        _ = try await runtime.start()
+        try await Task.sleep(for: .milliseconds(300))
+        guard runtime.isRunning, child.isRunning else { throw LocalRuntimeFailure.stopped }
+
+        // Первый release отдаёт слот ожидающему запросу. Таймер нужен после второго release.
+        let next = Task { try await runtime.gate.acquire() }
+        let enqueueDeadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while runtime.gate.waiting == 0, ContinuousClock.now < enqueueDeadline { await Task.yield() }
+        guard runtime.gate.waiting == 1 else { next.cancel(); throw LocalRuntimeFailure.timeout }
+        runtime.finishInference()
+        try await next.value
+        try await Task.sleep(for: .milliseconds(300))
+        guard runtime.isRunning, child.isRunning else { throw LocalRuntimeFailure.stopped }
+
+        runtime.finishInference()
+        let idleDeadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while runtime.isRunning, ContinuousClock.now < idleDeadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        guard !runtime.isRunning else { throw LocalRuntimeFailure.timeout }
+    }
+
     static func main() async throws {
         DispatchQueue.global().asyncAfter(deadline: .now() + 40) { exit(124) }
         let directory = URL(fileURLWithPath: "/tmp/koto-transport-" + UUID().uuidString)
@@ -15,7 +48,8 @@ import CryptoKit
         // Symlink нужен только тесту: production проверяет хеш реального llama-server.
         let runtime = directory.appendingPathComponent("llama-server")
         try FileManager.default.createSymbolicLink(atPath: runtime.path, withDestinationPath: CommandLine.arguments[3])
-        var passed: [String] = []
+        try await checkIdleShutdown()
+        var passed = ["idle shutdown waits for active inference and runs after the final slot is released"]
         let source = directory.appendingPathComponent("fixture.gguf")
         let original = Data("GGUFverified-public-fixture".utf8)
         try original.write(to: source)

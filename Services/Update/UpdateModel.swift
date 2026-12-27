@@ -156,7 +156,7 @@ final class UpdateModel {
         self.publicKey = publicKey
         self.transport = transport
         self.current = current ?? AppVersion.bundle(Bundle.main.infoDictionary ?? [:])
-            ?? AppVersion(major: 0, minor: 0, patch: 0, stable: false, build: 0)
+            ?? AppVersion(major: 0, minor: 0, patch: 0, channel: .alpha, build: 0)
         self.target = target
         self.workDirectory = workDirectory ?? UpdateInstaller.updatesDirectory
         self.bundleIdentifier = bundleIdentifier

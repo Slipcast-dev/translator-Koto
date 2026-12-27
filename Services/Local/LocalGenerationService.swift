@@ -9,6 +9,7 @@ final class InferenceGate {
     private var busy = false
     private var waiters: [(id: UUID, continuation: CheckedContinuation<Void, Error>)] = []
     var waiting: Int { waiters.count }
+    var isBusy: Bool { busy }
 
     func acquire() async throws {
         try Task.checkCancellation()
@@ -39,7 +40,7 @@ struct LocalGenerationService {
     let runtime: LocalRuntimeSupervisor
     func generate(instruction: String, input: String, schema: [String:Any], maximumTokens: Int = 1536) async throws -> Data {
         try await runtime.gate.acquire()
-        defer { runtime.gate.release() }
+        defer { runtime.finishInference() }
         try Task.checkCancellation()
         let endpoint = try await runtime.start()
         try Task.checkCancellation()

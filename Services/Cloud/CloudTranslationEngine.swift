@@ -6,11 +6,11 @@ import Security
 
 /// Секрет принадлежит одному провайдеру; UI никогда не загружает существующий ключ в поле.
 enum ProviderKeychain {
-    static func query(_ provider: String) -> [String: Any] {
+    nonisolated static func query(_ provider: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "dev.slipcast.koto.cloud", kSecAttrAccount as String: provider]
     }
-    static func read(_ provider: String) throws -> String {
+    nonisolated static func read(_ provider: String) throws -> String {
         var query = query(provider)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -22,7 +22,7 @@ enum ProviderKeychain {
         return key
     }
     /// Проверка наличия записи без чтения секрета: не вызывает запрос доступа к Keychain.
-    static func exists(_ provider: String) -> Bool {
+    nonisolated static func exists(_ provider: String) -> Bool {
         var query = query(provider)
         query[kSecReturnData as String] = false
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -90,7 +90,10 @@ final class CloudTranslationEngine: TranslationEngine {
     }
     func readiness(for request: TranslationRequest) async throws -> TranslationReadiness {
         // Секрет читается один раз, непосредственно перед отправкой; здесь достаточно наличия записи.
-        guard ProviderKeychain.exists(provider.rawValue) else {
+        let account = provider.rawValue
+        let exists = await Task.detached(priority: .userInitiated) { ProviderKeychain.exists(account) }.value
+        try Task.checkCancellation()
+        guard exists else {
             throw TranslationFailure.engineIssue(String(localized: "Save the selected provider’s API key in Settings."))
         }
         return .installed(request)
@@ -107,38 +110,6 @@ final class CloudTranslationEngine: TranslationEngine {
     }
 
     private nonisolated static let maximumBatchItems = 16
-
-    /// Группирует подряд идущие текстовые фрагменты в пакеты в пределах лимита байт и числа строк,
-    /// сохраняя все пробелы и переносы (`.literal`) на своих местах.
-    nonisolated static func batchPieces(_ pieces: [TranslationPiece], maximumBytes: Int = chunkBytes,
-                                        maximumItems: Int = maximumBatchItems) -> [([TranslationPiece], [String])] {
-        var batches: [([TranslationPiece], [String])] = []
-        var index = 0
-        while index < pieces.count {
-            var group: [TranslationPiece] = []
-            var texts: [String] = []
-            var bytes = 0
-            while index < pieces.count {
-                switch pieces[index] {
-                case .literal:
-                    group.append(pieces[index])
-                    index += 1
-                case .text(let part):
-                    let cost = part.utf8.count
-                    if !texts.isEmpty && (texts.count >= maximumItems || bytes + cost > maximumBytes) { break }
-                    group.append(pieces[index])
-                    texts.append(part)
-                    bytes += cost
-                    index += 1
-                    continue
-                }
-                if index < pieces.count, case .text(let next) = pieces[index],
-                   !texts.isEmpty && (texts.count >= maximumItems || bytes + next.utf8.count > maximumBytes) { break }
-            }
-            batches.append((group, texts))
-        }
-        return batches
-    }
 
     private func sendBatch(_ texts: [String], request: TranslationRequest, key: String)
         async throws -> [(text: String, detected: String?)] {
@@ -182,7 +153,8 @@ final class CloudTranslationEngine: TranslationEngine {
                     continue
                 }
                 // Ответ сервиса может содержать пользовательский текст: не показываем сырое тело.
-                let message = [401: String(localized: "API key rejected."), 403: String(localized: "Check the key permissions and API access."),
+                let message = [400: String(localized: "The provider rejected the request. Check the language pair."),
+                               401: String(localized: "API key rejected."), 403: String(localized: "Check the key permissions and API access."),
                                429: String(localized: "Provider quota exhausted. Try again later.")][status]
                     ?? String(localized: "Cloud service unavailable (HTTP \(status)).")
                 throw TranslationFailure.engineIssue(message)
@@ -211,8 +183,14 @@ final class CloudTranslationEngine: TranslationEngine {
     }
 
     func translate(_ request: TranslationRequest, progress: @escaping TranslationProgressHandler) async throws -> TranslationResult {
-        let key = try ProviderKeychain.read(provider.rawValue)
+        operation?.cancel()
+        let id = UUID()
+        let account = provider.rawValue
         let task = Task { () throws -> TranslationResult in
+            try Task.checkCancellation()
+            // Запрос Keychain синхронный. После его завершения проверяем отмену перед сетью.
+            let key = try await Task.detached(priority: .userInitiated) { try ProviderKeychain.read(account) }.value
+            try Task.checkCancellation()
             // Длинный текст уходит пакетами в пределах chunkBytes; пробелы и переносы сохраняются буквально.
             var output = ""
             var detected: String?
@@ -220,7 +198,7 @@ final class CloudTranslationEngine: TranslationEngine {
             let total = pieces.filter { if case .text = $0 { true } else { false } }.count
             var completed = 0
             progress(TranslationProgress(completed: 0, total: total, partialText: ""))
-            for (group, texts) in Self.batchPieces(pieces) {
+            for (group, texts) in TranslationChunker.batches(pieces, maximumBytes: Self.chunkBytes, maximumItems: Self.maximumBatchItems) {
                 try Task.checkCancellation()
                 if texts.isEmpty {
                     for piece in group { output += piece.original }
@@ -248,9 +226,12 @@ final class CloudTranslationEngine: TranslationEngine {
             }
             return TranslationResult(requestID: request.id, text: output, source: source, target: request.target)
         }
-        operation = task; operationID = request.id
-        defer { if operationID == request.id { operation = nil; operationID = nil } }
-        do { return try await task.value }
+        operation = task; operationID = id
+        defer { if operationID == id { operation = nil; operationID = nil } }
+        do {
+            return try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
+        }
+        catch where task.isCancelled || Task.isCancelled { throw TranslationFailure.cancelled }
         catch is CancellationError { throw TranslationFailure.cancelled }
         catch let e as URLError where e.code == .cancelled { throw TranslationFailure.cancelled }
         catch let failure as TranslationFailure { throw failure }

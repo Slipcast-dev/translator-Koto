@@ -45,15 +45,17 @@ build/tooling/swiftlint/swiftlint lint --strict --config .swiftlint.yml
 - Первый запрос без прогрева: `python3 script/test_browser_cold_start.py --app build/DerivedData/Build/Products/Release/Koto.app --language en` (нужны системные ресурсы EN/RU; модель не скачивается, облако не используется).
 - Для снимков интерфейса приложение принимает аргументы `--koto-open-settings` (окно настроек), `--koto-capture-selection` и `--koto-capture-region` (запуск захвата, как горячая клавиша; без разрешений показывает панель доступа).
 
-CI GitHub на macOS 26 собирает приложение без подписи, выполняет SwiftLint и `test_swift_ci.sh`; отдельно работают CodeQL и Dependency Review. Dependabot раз в неделю проверяет GitHub Actions и submodule llama.cpp; обновление submodule требует проверки runtime.
+CI GitHub на macOS 26 собирает приложение без подписи, выполняет SwiftLint и `test_swift_ci.sh`; отдельно работают CodeQL и Dependency Review. Dependabot проверяет GitHub Actions. Обновляйте llama.cpp одним PR с новым gitlink, lock-файлом и манифестом исходников.
 
 ## Выпуск
+
+Версия приложения и сквозной номер сборки задаются в Config/Product.xcconfig. Версия Chrome и Safari общая для расширений и ведётся отдельно. При изменении расширений обновляйте оба манифеста и имя ZIP в актуальной документации.
 
 Перед публикацией workflow повторяет проверки репозитория и локализации, тесты расширения, SwiftLint, сборку и `test_swift_ci.sh`. Job публикации работает только из `main` в окружении `release`. **Настройте на GitHub:** Settings → Environments → release → Required reviewers и ограничение веткой `main`; секрет `KOTO_UPDATE_SIGNING_KEY` лучше перенести из секретов репозитория в это окружение. Без этих настроек окружение создаётся без защиты.
 
 **Ротация ключа обновлений.** `KOTO_UPDATE_PUBLIC_KEY` принимает до четырёх ключей через запятую. Сначала выпустите версию с «старый,новый», подписанную старым ключом (первым в списке). Когда пользователи обновятся, поставьте новый ключ первым, замените секрет и в следующем выпуске уберите старый. Версии до этого изменения понимают только один ключ.
 
-Выпуск автоматический. В pull request увеличьте `CURRENT_PROJECT_VERSION` в `Config/Product.xcconfig` и добавьте `Docs/RELEASE-<версия>.md` (например `RELEASE-3.0.1.md`, двуязычные заметки, ссылки только абсолютные или на соседние документы). После слияния в `main` workflow `.github/workflows/build-artifacts.yml`:
+Выпуск автоматический. В pull request увеличьте `CURRENT_PROJECT_VERSION` в `Config/Product.xcconfig` и добавьте `Docs/RELEASE-<версия>.md` (например `RELEASE-3.2.0.md`, двуязычные заметки, ссылки только абсолютные или на соседние документы). После слияния в `main` workflow `.github/workflows/build-artifacts.yml`:
 
 1. собирает приложение из исходников на macOS 26;
 2. упаковывает DMG, ZIP расширения Chrome и `SHA256SUMS.txt`;

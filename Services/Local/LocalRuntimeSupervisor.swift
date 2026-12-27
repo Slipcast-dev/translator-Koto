@@ -226,6 +226,15 @@ final class LocalRuntimeSupervisor {
         self.resourceRoot = resourceRoot ?? Bundle.main.resourceURL ?? URL(fileURLWithPath: "/nonexistent")
     }
 
+    #if KOTO_RUNTIME_TESTS
+    // Проверки таймера используют живой процесс без модели и зависимостей от объёма памяти CI.
+    func useRunningProcessForTests(_ child: Process) {
+        process = child
+        endpoint = LocalEndpoint(socketPath: "", launcherPID: child.processIdentifier, token: "")
+        isRunning = true
+    }
+    #endif
+
     func start() async throws -> LocalEndpoint {
         if let starting { return try await starting.value }
         if let endpoint, process?.isRunning == true { scheduleIdleStop(); return endpoint }
@@ -239,14 +248,22 @@ final class LocalRuntimeSupervisor {
         return ready
     }
 
-    /// Каждый запрос к runtime проходит через start(), поэтому он же продлевает время жизни процесса.
+    /// После передачи слота ожидающей задаче очередь всё ещё занята.
+    func finishInference() {
+        gate.release()
+        if isRunning && !gate.isBusy { scheduleIdleStop() }
+    }
+
+    /// Простой начинается после завершения последнего инференса или после запуска без инференса.
     private func scheduleIdleStop() {
         idleStop?.cancel()
+        guard !gate.isBusy else { return }
         let current = generation
         let timeout = idleTimeout
         idleStop = Task { [weak self] in
             do { try await Task.sleep(for: timeout) } catch { return }
-            guard let self, self.generation == current, self.isRunning else { return }
+            guard !Task.isCancelled, let self, self.generation == current,
+                  self.isRunning, !self.gate.isBusy else { return }
             self.stop()
         }
     }

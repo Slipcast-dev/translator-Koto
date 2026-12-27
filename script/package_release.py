@@ -60,7 +60,7 @@ def designated_requirement(bundle_id: str, identity: str) -> str:
     return requirement
 
 
-def write_documentation(stage: Path, identity: str) -> None:
+def write_documentation(stage: Path, identity: str, version: str) -> None:
     """Сохранять ru/en и локальные ссылки без копирования всего репозитория."""
     directory = stage / "Docs"
     directory.mkdir()
@@ -73,8 +73,8 @@ def write_documentation(stage: Path, identity: str) -> None:
                  "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.en.md"):
         shutil.copy2(ROOT / name, stage / name)
     # Release notes текущего выпуска нужны и вне репозитория.
-    for path in (ROOT / "Docs").glob("RELEASE-*.md"):
-        shutil.copy2(path, directory / path.name)
+    notes = ROOT / "Docs" / f"RELEASE-{version}.md"
+    shutil.copy2(notes, directory / notes.name)
     templates = ROOT / "Resources/Distribution"
     shutil.copy2(templates / "LOCALIZATION.md", directory / "LOCALIZATION.md")
     if identity == "-":
@@ -182,8 +182,8 @@ def main() -> None:
         "--verbose=2", str(app),
     ])
     os.symlink("/Applications", stage / "Applications")
-    shutil.copytree(ROOT / "BrowserExtension", stage / "BrowserExtension")
-    write_documentation(stage, args.identity)
+    shutil.copytree(ROOT / "BrowserExtension", stage / "BrowserExtension", ignore=shutil.ignore_patterns(".DS_Store"))
+    write_documentation(stage, args.identity, version)
     signing = ("self-signed Slipcast-Dev" if args.identity != "-"
                else "AD HOC")
     kind = "-self-signed" if args.identity != "-" else ""

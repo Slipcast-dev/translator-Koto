@@ -105,7 +105,7 @@ struct RegressionTests {
     @MainActor static func cloudBatching() throws {
         let joined = (1...8).map { "Short fragment \($0)." }.joined(separator: "\n")
         let pieces = TranslationChunker.pieces(joined)
-        let batches = CloudTranslationEngine.batchPieces(pieces)
+        let batches = TranslationChunker.batches(pieces, maximumBytes: CloudTranslationEngine.chunkBytes, maximumItems: 16)
         try check(batches.count == 1 && batches[0].1.count == 8, "8 short lines pack into one cloud batch")
         try check(batches[0].0.map(\.original).joined() == joined, "batching preserves exact separators")
     }

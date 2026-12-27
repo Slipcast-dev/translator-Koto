@@ -45,15 +45,17 @@ build/tooling/swiftlint/swiftlint lint --strict --config .swiftlint.yml
 - First request without warm-up: `python3 script/test_browser_cold_start.py --app build/DerivedData/Build/Products/Release/Koto.app --language en` (needs system EN/RU resources; no model download, no cloud).
 - For interface snapshots the app accepts `--koto-open-settings` (the Settings window), `--koto-capture-selection` and `--koto-capture-region` (start a capture like the hotkey; without permissions they show the access panel).
 
-GitHub CI on macOS 26 builds the app unsigned and runs SwiftLint and `test_swift_ci.sh`; CodeQL and Dependency Review run separately. Dependabot checks GitHub Actions and the llama.cpp submodule weekly; a submodule update needs a runtime check.
+GitHub CI on macOS 26 builds the app unsigned and runs SwiftLint and `test_swift_ci.sh`; CodeQL and Dependency Review run separately. Dependabot checks GitHub Actions. Update the llama.cpp gitlink, lock file and source manifest together in a single PR.
 
 ## Release
+
+The app version and monotonically increasing build number live in Config/Product.xcconfig. Chrome and Safari share an independent manifest version. Bump both manifests for a browser change and update the ZIP name in the current docs.
 
 Before publishing, the workflow repeats the repository and localization checks, extension tests, SwiftLint, the build and `test_swift_ci.sh`. The publish job runs only from `main` in the `release` environment. **Configure on GitHub:** Settings → Environments → release → Required reviewers and restrict it to `main`; preferably move the `KOTO_UPDATE_SIGNING_KEY` secret from repository secrets into that environment. Without these settings the environment is created unprotected.
 
 **Rotating the update key.** `KOTO_UPDATE_PUBLIC_KEY` accepts up to four comma-separated keys. First release a version with “old,new”, signed with the old key (listed first). Once users have updated, list the new key first, replace the secret, and drop the old key in a following release. Versions older than this change understand a single key only.
 
-Releases are automatic. In a pull request raise `CURRENT_PROJECT_VERSION` in `Config/Product.xcconfig` and add `Docs/RELEASE-<version>.md` (for example `RELEASE-3.0.1.md`, bilingual notes, absolute links or links to neighbouring docs only). After the merge into `main` the workflow `.github/workflows/build-artifacts.yml`:
+Releases are automatic. In a pull request raise `CURRENT_PROJECT_VERSION` in `Config/Product.xcconfig` and add `Docs/RELEASE-<version>.md` (for example `RELEASE-3.2.0.md`, bilingual notes, absolute links or links to neighbouring docs only). After the merge into `main` the workflow `.github/workflows/build-artifacts.yml`:
 
 1. builds the app from source on macOS 26;
 2. packages the DMG, the Chrome extension ZIP and `SHA256SUMS.txt`;

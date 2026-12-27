@@ -2,6 +2,14 @@
 
 # Changelog
 
+## 3.2.0
+
+Release: [v3.2.0](https://github.com/Slipcast-dev/translator-Koto/releases/tag/v3.2.0). Build 25, Chrome / Safari 0.2.0.
+
+- Fixed idle shutdown, batch fallback, cloud cancellation, hotkey cleanup, browser text collection and updater storage.
+- Consolidated the browser and Swift batching code and added runtime source validation and ShellCheck to CI.
+- Updated the project and release documentation.
+
 ## 3.0.1
 
 Release: [v3.0.1](https://github.com/Slipcast-dev/translator-Koto/releases/tag/v3.0.1). Chrome / Safari 0.1.7.

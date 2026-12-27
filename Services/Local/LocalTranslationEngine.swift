@@ -34,6 +34,7 @@ final class LocalTranslationEngine: TranslationEngine {
         }
         let resolved = try request.resolvingSource(source)
         do { _ = try await runtime.start() }
+        catch is CancellationError { throw TranslationFailure.cancelled }
         catch { throw TranslationFailure.engineIssue((error as? LocalRuntimeFailure)?.errorDescription ?? String(localized: "Local engine unavailable.")) }
         return .installed(resolved)
     }
@@ -44,6 +45,8 @@ final class LocalTranslationEngine: TranslationEngine {
 
     func translate(_ request: TranslationRequest, progress: @escaping TranslationProgressHandler) async throws -> TranslationResult {
         guard let source = request.source else { throw TranslationFailure.unableToIdentify }
+        operation?.cancel()
+        let id = UUID()
         let task = Task { () throws -> TranslationResult in
             let english = Locale(identifier: "en")
             let sourceName = english.localizedString(forIdentifier: source.id) ?? source.id
@@ -74,8 +77,8 @@ final class LocalTranslationEngine: TranslationEngine {
                 let batchSchema: [String: Any] = ["type": "object", "properties": ["translations": ["type": "array", "items": ["type": "string"]]],
                     "required": ["translations"], "additionalProperties": false]
                 let encoded = String(decoding: try JSONEncoder().encode(inputs), as: UTF8.self)
-                if let data = try? await generator.generate(instruction: batchInstruction, input: encoded, schema: batchSchema),
-                   let decoded = try? JSONDecoder().decode(BatchAnswer.self, from: data),
+                let data = try await generator.generate(instruction: batchInstruction, input: encoded, schema: batchSchema)
+                if let decoded = try? JSONDecoder().decode(BatchAnswer.self, from: data),
                    decoded.translations.count == inputs.count {
                     let cleaned = decoded.translations.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     if zip(inputs, cleaned).allSatisfy({ !$1.isEmpty && TranslationChunker.preservesProtectedFragments(source: $0, output: $1) }) {
@@ -95,29 +98,8 @@ final class LocalTranslationEngine: TranslationEngine {
             let total = pieces.filter { if case .text = $0 { true } else { false } }.count
             var completed = 0
             progress(TranslationProgress(completed: 0, total: total, partialText: ""))
-            var index = 0
-            while index < pieces.count {
+            for (batchPieces, batchTexts) in TranslationChunker.batches(pieces, maximumBytes: 1500, maximumItems: 8) {
                 try Task.checkCancellation()
-                var batchPieces: [TranslationPiece] = []
-                var batchTexts: [String] = []
-                var batchBytes = 0
-                while index < pieces.count {
-                    switch pieces[index] {
-                    case .literal:
-                        batchPieces.append(pieces[index])
-                        index += 1
-                    case .text(let input):
-                        let cost = input.utf8.count
-                        if !batchTexts.isEmpty && (batchTexts.count >= 8 || batchBytes + cost > 1500) { break }
-                        batchPieces.append(pieces[index])
-                        batchTexts.append(input)
-                        batchBytes += cost
-                        index += 1
-                        continue
-                    }
-                    if index < pieces.count, case .text(let next) = pieces[index],
-                       !batchTexts.isEmpty && (batchTexts.count >= 8 || batchBytes + next.utf8.count > 1500) { break }
-                }
                 if batchTexts.isEmpty {
                     for piece in batchPieces { output += piece.original }
                     continue
@@ -142,12 +124,17 @@ final class LocalTranslationEngine: TranslationEngine {
             return TranslationResult(requestID:request.id,text:output,source:source,target:request.target)
         }
         operation = task
-        operationID = request.id
-        defer { if operationID == request.id { operation = nil; operationID = nil } }
-        do { return try await task.value }
+        operationID = id
+        defer { if operationID == id { operation = nil; operationID = nil } }
+        do {
+            return try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: { task.cancel() })
+        }
         catch is CancellationError { throw TranslationFailure.cancelled }
         catch let error as URLError where error.code == .cancelled { throw TranslationFailure.cancelled }
         catch let failure as TranslationFailure { throw failure }
+        catch let failure as LocalRuntimeFailure {
+            throw TranslationFailure.engineIssue(failure.errorDescription ?? String(localized: "Local engine unavailable."))
+        }
         catch { throw TranslationFailure.engineIssue(String(localized: "Local translation did not finish. Try again.")) }
     }
 
