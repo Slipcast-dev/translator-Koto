@@ -16,7 +16,7 @@ python3 script/package_release.py
 ```
 
 - **Runtime.** llama.cpp is pinned by the submodule and `ThirdParty/llama-lock.json` to `7894e8b92481a8bb8ffe94f73b656ffe0dd01e10`; `verify_runtime_source.py` checks the tree SHA-256. GitHub source archives omit the submodule: if the tree is missing, `build_local_runtime.sh` fetches the pinned upstream. cmake and ninja are installed into `build/tooling`; the runtime is built statically with Metal. No weights are downloaded. Binary runtime resources are excluded from Git and restored by the commands above. The DMG already contains the runtime and needs neither Xcode nor Python.
-- **Targets.** The `Koto` app and the `Koto Safari` extension (folder `SafariExtension/`, embedded into `Koto.app/Contents/PlugIns`; the popup and localization are shared with `BrowserExtension/`).
+- **Targets.** The `Koto` app and the `Koto Safari` extension (folder `SafariExtension/`, embedded into `Koto.app/Contents/PlugIns`; the popup, localization and page translation module are shared with `BrowserExtension/`).
 - **Version.** `CFBundleShortVersionString` is numeric (`MARKETING_VERSION`), an empty `KotoReleaseChannel` means a stable release, and the build number is `CURRENT_PROJECT_VERSION` in `Config/Product.xcconfig`. Do not set `SWIFT_VERSION` to a compiler minor version: 6.0 denotes the language mode.
 - **Signing.** The release is ad hoc signed; Developer ID and notarization are a separate process. Do not disable system protections for testing.
 - **Your own certificate (optional).** `Tools/CreateSigningIdentity.swift` creates a self-signed certificate with a non-extractable key in the Keychain; `python3 script/package_release.py --identity <certificate SHA1>` pins macOS permissions to its fingerprint. The release workflow stays ad hoc: no key is passed to CI. The first switch from ad hoc requires granting permissions again. This path has not been re-tested on a live system since the change.
@@ -37,7 +37,7 @@ python3 script/test_bridge_integration.py
 build/tooling/swiftlint/swiftlint lint --strict --config .swiftlint.yml
 ```
 
-- `test_swift_ci.sh` runs 14 deterministic runs: 10 shell suites (regressions, manual translation, capture, privacy, model installation, quality, bridge protocol, runtime transport, localization dynamics, cloud policy), the direct Live and settings-migration harnesses, the update test on real DMGs and the Safari bridge client test, plus a Python check of the long socket path. No model or screen permissions are needed.
+- `test_swift_ci.sh` runs the deterministic checks: 10 shell suites (regressions, manual translation, capture, privacy, model installation, quality, bridge protocol, runtime transport, localization dynamics, cloud policy), the direct Live and settings-migration harnesses, the update test on real DMGs and the Safari bridge client test, plus a Python check of the long socket path. No model or screen permissions are needed.
 - Install SwiftLint 0.65.1 with `bash script/install_swiftlint.sh` (the archive SHA-256 is verified).
 - The real Apple smoke test (`./script/test_apple_translation.sh`) and the bridge integration need prepared system EN/RU resources. Missing resources are an environment state, not a passing test. Qwen tests need a user-installed model.
 - Localization: after the Release build run `python3 script/test_localization.py` and `./script/test_localization_dynamics.sh`; Chrome: `node --experimental-vm-modules --test Tests/BrowserLocalizationTests.mjs`; catalogs: `python3 -m unittest discover -s Tests -p LocalizationCatalogTests.py`. See [LOCALIZATION.md](LOCALIZATION.md).
@@ -68,4 +68,4 @@ Changes reach `main` through pull requests with auto-merge enabled after the req
 
 ## Update signing key
 
-The in-app updater only installs a release whose `SHA256SUMS.txt` carries a valid Ed25519 signature (`SHA256SUMS.txt.sig`). The public key is `KOTO_UPDATE_PUBLIC_KEY` in `Config/Product.xcconfig`; the private key is the repository secret `KOTO_UPDATE_SIGNING_KEY` (base64, 32 bytes) and is used only by the `publish` job. Generate a pair with `swift script/update_signing.swift generate`. Rotating the key requires a manual install of one release, because installed copies trust the old public key.
+The in-app updater only installs a release whose `SHA256SUMS.txt` carries a valid Ed25519 signature (`SHA256SUMS.txt.sig`). The public key is `KOTO_UPDATE_PUBLIC_KEY` in `Config/Product.xcconfig`; the private key is the repository secret `KOTO_UPDATE_SIGNING_KEY` (base64, 32 bytes) and is used only by the `publish` job. Generate a pair with `swift script/update_signing.swift generate`. For a planned key change, follow the staged rotation described above.
